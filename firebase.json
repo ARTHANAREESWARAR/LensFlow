@@ -8,6 +8,7 @@
         "supportEmail": "support@lensflow.app",
         "authorizedRedirectUris": [
           "https://lensflow-in-2027.firebaseapp.com/__/auth/handler",
+          "https://lensflow-in-2027.web.app",
           "http://localhost:3000"
         ]
       }
@@ -21,5 +22,16 @@
   },
   "storage": {
     "rules": "storage.rules"
+  },
+  "hosting": {
+    "public": "web/out",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "trailingSlash": true,
+    "rewrites": [
+      { "source": "/events/new", "destination": "/events/new/index.html" },
+      { "source": "/events/new/", "destination": "/events/new/index.html" },
+      { "source": "/events/**", "destination": "/events/_/index.html" },
+      { "source": "/g/**", "destination": "/g/_/index.html" }
+    ]
   }
 }

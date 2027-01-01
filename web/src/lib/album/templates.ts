@@ -15,6 +15,7 @@ export type AlbumCategory =
   | "Birthday"
   | "Anniversary"
   | "Graduation"
+  | "Sports & Action"
   | "Special Events";
 
 export const ALBUM_CATEGORIES: AlbumCategory[] = [
@@ -24,6 +25,7 @@ export const ALBUM_CATEGORIES: AlbumCategory[] = [
   "Birthday",
   "Anniversary",
   "Graduation",
+  "Sports & Action",
   "Special Events",
 ];
 
@@ -564,6 +566,19 @@ const GRAD_CHAPTERS = [
   "New Chapter",
 ];
 
+const SPORTS_CHAPTERS = [
+  "Match Day Arrival",
+  "Toss & Strategy",
+  "Opening Action",
+  "Power Play",
+  "Key Moments",
+  "Team Huddle",
+  "Crowd & Spirit",
+  "Victory Drive",
+  "Trophy Ceremony",
+  "Champions Forever",
+];
+
 const SPECIAL_CHAPTERS = [
   "Grand Welcome",
   "Decor & Ambiance",
@@ -637,6 +652,14 @@ const RAW_TEMPLATE_SEEDS: RawTemplateSeed[] = [
   { id: "grad_award_onyx", name: "Award Night Onyx", category: "Graduation", tagline: "Prestige black & brass foil frames for gala awards.", bgHex: "#101216", gutterHex: "#252932", borderHex: "#D4AF37", accentHex: "#E5C158", coverHex: "#090A0D", textHex: "#FFFFFF", mutedHex: "#94A3B8", gutterPx: 4, paddingPx: 12, decoration: "gold_filigree", slideOffset: 7, chapterLabels: GRAD_CHAPTERS },
   { id: "grad_startup_indigo", name: "Summit Indigo Grid", category: "Graduation", tagline: "Vibrant modern indigo frames for team & event recaps.", bgHex: "#F4F5FF", gutterHex: "#FFFFFF", borderHex: "#818CF8", accentHex: "#4F46E5", coverHex: "#241E6B", textHex: "#1E1B4B", mutedHex: "#5B5891", gutterPx: 5, paddingPx: 14, decoration: "minimal_hairline", slideOffset: 9, chapterLabels: GRAD_CHAPTERS },
   { id: "grad_alumni_heritage", name: "Alumni Cream Heritage", category: "Graduation", tagline: "Classic linen cream & dark forest green borders.", bgHex: "#F7F6F0", gutterHex: "#FFFFFF", borderHex: "#3E5947", accentHex: "#2D4735", coverHex: "#1B2B20", textHex: "#1B2B20", mutedHex: "#586E5F", gutterPx: 5, paddingPx: 14, decoration: "linen_double", slideOffset: 11, chapterLabels: GRAD_CHAPTERS },
+
+  // ============ SPORTS & TOURNAMENTS (6) ============
+  { id: "spt_cricket_stadium", name: "Stadium Floodlight", category: "Sports & Action", tagline: "Deep pitch emerald & floodlight white grids for cricket & matches.", bgHex: "#0C1F17", gutterHex: "#FFFFFF", borderHex: "#22C55E", accentHex: "#16A34A", coverHex: "#07150F", textHex: "#F0FDF4", mutedHex: "#86EFAC", gutterPx: 4, paddingPx: 12, decoration: "minimal_hairline", slideOffset: 0, chapterLabels: SPORTS_CHAPTERS },
+  { id: "spt_match_blaze", name: "Match Day Blaze", category: "Sports & Action", tagline: "Dynamic midnight navy & scoreboard amber action mosaics.", bgHex: "#0F172A", gutterHex: "#1E293B", borderHex: "#F59E0B", accentHex: "#FBBF24", coverHex: "#090D16", textHex: "#F8FAFC", mutedHex: "#94A3B8", gutterPx: 4, paddingPx: 12, decoration: "minimal_hairline", slideOffset: 4, chapterLabels: SPORTS_CHAPTERS },
+  { id: "spt_trophy_gold", name: "Champions Trophy Gold", category: "Sports & Action", tagline: "Prestige onyx & championship brass foil tournament spreads.", bgHex: "#111113", gutterHex: "#FFFFFF", borderHex: "#D4AF37", accentHex: "#EAB308", coverHex: "#09090B", textHex: "#FFFFFF", mutedHex: "#A1A1AA", gutterPx: 4, paddingPx: 12, decoration: "gold_filigree", slideOffset: 8, chapterLabels: SPORTS_CHAPTERS },
+  { id: "spt_pavilion_heritage", name: "Pavilion Club Heritage", category: "Sports & Action", tagline: "Classic cream cotton & cricket-club forest green borders.", bgHex: "#F4F6F1", gutterHex: "#FFFFFF", borderHex: "#166534", accentHex: "#15803D", coverHex: "#0D3B1E", textHex: "#0F2918", mutedHex: "#4D6B57", gutterPx: 5, paddingPx: 14, decoration: "linen_double", slideOffset: 12, chapterLabels: SPORTS_CHAPTERS },
+  { id: "spt_action_cyan", name: "Action Freeze Slate", category: "Sports & Action", tagline: "High-energy electric cyan & slate sports magazine layouts.", bgHex: "#0B1320", gutterHex: "#1D2C44", borderHex: "#38BDF8", accentHex: "#0EA5E9", coverHex: "#060B14", textHex: "#F0F9FF", mutedHex: "#94A3B8", gutterPx: 4, paddingPx: 10, decoration: "minimal_hairline", slideOffset: 16, chapterLabels: SPORTS_CHAPTERS },
+  { id: "spt_team_crimson", name: "Team Jersey Crimson", category: "Sports & Action", tagline: "Bold jersey ruby & crisp white panoramic team collage grids.", bgHex: "#F9F3F3", gutterHex: "#FFFFFF", borderHex: "#B91C1C", accentHex: "#991B1B", coverHex: "#5B1010", textHex: "#2C0A0A", mutedHex: "#7A4747", gutterPx: 4, paddingPx: 12, decoration: "linen_double", slideOffset: 20, chapterLabels: SPORTS_CHAPTERS },
 
   // ============ SPECIAL EVENTS & FESTIVALS (6) ============
   { id: "spc_housewarming", name: "Housewarming Warmth", category: "Special Events", tagline: "Warm sandalwood & marigold brass for grihapravesam.", bgHex: "#FBF5EB", gutterHex: "#FFFFFF", borderHex: "#C78E4A", accentHex: "#9C5B1A", coverHex: "#542E0B", textHex: "#361E07", mutedHex: "#806142", gutterPx: 5, paddingPx: 14, decoration: "gold_filigree", slideOffset: 13, chapterLabels: SPECIAL_CHAPTERS },

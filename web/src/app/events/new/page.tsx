@@ -13,6 +13,21 @@ import { generateId, nowIso, slugify } from "@/lib/utils";
 
 const DEFAULT_COLLECTIONS = ["Ceremony", "Reception", "Portraits", "Family"];
 
+const SUGGESTED_COLLECTIONS_BY_TYPE: Record<string, string[]> = {
+  Wedding: ["Ceremony", "Reception", "Portraits", "Family"],
+  Engagement: ["Ring Ceremony", "Couple Portraits", "Family", "Candid"],
+  Reception: ["Stage", "Couple Portraits", "Dinner & Candid", "Family"],
+  "Baby Shower": ["Decor", "Blessings", "Games & Candid", "Family Portraits"],
+  Birthday: ["Cake Cutting", "Portraits", "Friends & Family", "Candid"],
+  Anniversary: ["Portraits", "Celebration", "Family", "Candid"],
+  Graduation: ["Stage & Degree", "Friends", "Campus", "Family Portraits"],
+  "Sports & Tournament": ["Warmup & Toss", "Action Shots", "Team Huddle", "Trophy Ceremony"],
+  Corporate: ["Keynotes", "Networking", "Team Photos", "Awards"],
+  Portrait: ["Solo", "Close-ups", "Outdoor", "Highlights"],
+  Housewarming: ["Entrance & Decor", "Rituals", "Family", "Celebration"],
+  Other: ["Highlights", "Portraits", "Group", "Candid"],
+};
+
 export default function NewEventPage() {
   const { activeStudio, activeMembership, profile } = useAuth();
   const router = useRouter();
@@ -137,14 +152,24 @@ export default function NewEventPage() {
               <select
                 id="type"
                 value={eventType}
-                onChange={(e) => setEventType(e.target.value)}
+                onChange={(e) => {
+                  const nextType = e.target.value;
+                  setEventType(nextType);
+                  const suggested = SUGGESTED_COLLECTIONS_BY_TYPE[nextType];
+                  if (suggested) setCollectionsText(suggested.join(", "));
+                }}
                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
               >
                 <option value="Wedding">Wedding</option>
                 <option value="Engagement">Engagement</option>
                 <option value="Reception">Reception</option>
-                <option value="Birthday">Birthday</option>
-                <option value="Corporate">Corporate Event</option>
+                <option value="Baby Shower">Baby Shower / Maternity</option>
+                <option value="Birthday">Birthday Party</option>
+                <option value="Anniversary">Anniversary</option>
+                <option value="Graduation">Graduation / Convocation</option>
+                <option value="Sports & Tournament">Sports &amp; Tournament (Cricket, etc.)</option>
+                <option value="Corporate">Corporate Event / Summit</option>
+                <option value="Housewarming">Housewarming / Naming Ceremony</option>
                 <option value="Portrait">Portrait Shoot</option>
                 <option value="Other">Other</option>
               </select>

@@ -121,54 +121,184 @@ export interface TemplateRecommendation {
   reason: string;
 }
 
-function matchesEventCategory(eventType: string, category: AlbumCategory): boolean {
-  const lower = eventType.toLowerCase();
-  if (category === "Wedding") {
-    return (
-      lower.includes("wedding") ||
-      lower.includes("marriage") ||
-      lower.includes("nikah") ||
-      lower.includes("muhurth") ||
-      lower.includes("reception") ||
-      lower.includes("sangeet") ||
-      lower.includes("haldi")
-    );
-  }
-  if (category === "Engagement") {
-    return (
-      lower.includes("engage") ||
-      lower.includes("ring") ||
-      lower.includes("pre-wed") ||
-      lower.includes("prewed") ||
-      lower.includes("couple")
-    );
-  }
-  if (category === "Baby Shower") {
-    return (
-      lower.includes("baby") ||
-      lower.includes("shower") ||
-      lower.includes("matern") ||
-      lower.includes("naming") ||
-      lower.includes("cradle")
-    );
-  }
-  if (category === "Birthday") {
-    return lower.includes("birth") || lower.includes("bday") || lower.includes("party");
-  }
-  if (category === "Anniversary") {
-    return lower.includes("anniv") || lower.includes("jubilee");
-  }
-  if (category === "Graduation") {
-    return (
-      lower.includes("grad") ||
-      lower.includes("convoc") ||
-      lower.includes("corporate") ||
-      lower.includes("summit") ||
-      lower.includes("award")
-    );
-  }
-  return lower.includes("special") || lower.includes("family") || lower.includes("festival") || lower.includes("house");
+export interface EventTemplateMatch {
+  category: AlbumCategory;
+  detectedLabel: string;
+  matchedKeyword?: string;
+  reason: string;
+  confidence: number;
+  templates: TemplateRecommendation[];
 }
+
+const CATEGORY_SIGNALS: {
+  category: AlbumCategory;
+  label: string;
+  keywords: string[];
+}[] = [
+  {
+    category: "Sports & Action",
+    label: "Sports & Tournament",
+    keywords: [
+      "cricket",
+      "ipl",
+      "match",
+      "tournament",
+      "football",
+      "soccer",
+      "kabaddi",
+      "badminton",
+      "tennis",
+      "basketball",
+      "volleyball",
+      "marathon",
+      "race",
+      "athletic",
+      "sports",
+      "sport",
+      "stadium",
+      "ground",
+      "pitch",
+      "trophy",
+      "championship",
+      "league",
+      "cup",
+      "premier",
+      "team",
+    ],
+  },
+  {
+    category: "Baby Shower",
+    label: "Baby Shower & Maternity",
+    keywords: [
+      "baby shower",
+      "baby",
+      "seemantam",
+      "valakappu",
+      "godh bharai",
+      "maternity",
+      "newborn",
+      "cradle",
+      "naming ceremony",
+      "naming",
+      "shower",
+      "toddler",
+      "gender reveal",
+    ],
+  },
+  {
+    category: "Engagement",
+    label: "Engagement & Pre-Wedding",
+    keywords: [
+      "engagement",
+      "engaged",
+      "ring ceremony",
+      "pre-wedding",
+      "prewedding",
+      "pre wedding",
+      "roka",
+      "save the date",
+      "betrothal",
+      "couple shoot",
+      "nichayathartham",
+    ],
+  },
+  {
+    category: "Wedding",
+    label: "Wedding & Reception",
+    keywords: [
+      "wedding",
+      "marriage",
+      "muhurth",
+      "nikah",
+      "kalyanam",
+      "shaadi",
+      "bridal",
+      "bride",
+      "groom",
+      "sangeet",
+      "haldi",
+      "mehendi",
+      "mehndi",
+      "reception",
+      "baraat",
+      "walima",
+      "mandap",
+    ],
+  },
+  {
+    category: "Birthday",
+    label: "Birthday & Party",
+    keywords: [
+      "birthday",
+      "bday",
+      "b-day",
+      "first birthday",
+      "1st birthday",
+      "sweet 16",
+      "cake smash",
+      "kids party",
+      "party",
+    ],
+  },
+  {
+    category: "Anniversary",
+    label: "Anniversary & Jubilee",
+    keywords: [
+      "anniversary",
+      "jubilee",
+      "25th",
+      "50th",
+      "silver jubilee",
+      "golden jubilee",
+      "vow renewal",
+    ],
+  },
+  {
+    category: "Graduation",
+    label: "Graduation & Corporate",
+    keywords: [
+      "graduation",
+      "convocation",
+      "alumni",
+      "farewell",
+      "campus",
+      "college",
+      "school",
+      "degree",
+      "corporate",
+      "summit",
+      "conference",
+      "award",
+      "seminar",
+      "startup",
+      "office",
+      "workshop",
+    ],
+  },
+  {
+    category: "Special Events",
+    label: "Special Event & Celebration",
+    keywords: [
+      "housewarming",
+      "grihapravesam",
+      "half saree",
+      "half-saree",
+      "puberty",
+      "reunion",
+      "family",
+      "festival",
+      "cultural",
+      "gala",
+      "diwali",
+      "pongal",
+      "onam",
+      "christmas",
+      "concert",
+      "portrait",
+      "photoshoot",
+    ],
+  },
+];
 
 function isDarkHex(hex: string): boolean {
   const clean = hex.replace("#", "");
@@ -179,44 +309,135 @@ function isDarkHex(hex: string): boolean {
   return r * 0.299 + g * 0.587 + b * 0.114 < 110;
 }
 
-export function recommendTemplates(
-  eventType: string,
+/**
+ * AI Event-to-Template Classifier:
+ * Inspects event name, event_type, venue, description, and AI scene tags
+ * so ONLY templates suitable for this exact occasion are shown (e.g. a
+ * "cricket event" shows ONLY Sports & Action templates, never Wedding/Baby Shower).
+ */
+export function classifyEventCategory(
+  event: Pick<EventRecord, "name" | "event_type" | "venue" | "description">,
   photoCount: number,
   aiResults: AIResult[]
-): TemplateRecommendation[] {
+): EventTemplateMatch {
+  const typeText = (event.event_type ?? "").toLowerCase();
+  const detailText = `${event.name ?? ""} ${event.venue ?? ""} ${event.description ?? ""}`.toLowerCase();
+  const fullText = `${typeText} ${detailText}`;
+
+  let best: {
+    category: AlbumCategory;
+    label: string;
+    score: number;
+    keyword?: string;
+    fromName: boolean;
+  } | null = null;
+
+  for (const sig of CATEGORY_SIGNALS) {
+    let score = 0;
+    let hitKeyword: string | undefined;
+    let fromName = false;
+
+    for (const kw of sig.keywords) {
+      // Exact word boundary check for short keywords to avoid false hits (e.g. "cup" inside "couple")
+      const pattern =
+        kw.length <= 4
+          ? new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i")
+          : null;
+
+      const hitInType = pattern ? pattern.test(typeText) : typeText.includes(kw);
+      const hitInDetail = pattern ? pattern.test(detailText) : detailText.includes(kw);
+
+      if (hitInDetail) {
+        score += 35;
+        if (!hitKeyword) hitKeyword = kw;
+        fromName = true;
+      }
+      if (hitInType && typeText !== "other") {
+        score += 45;
+        if (!hitKeyword) hitKeyword = kw;
+      }
+    }
+
+    if (score > 0 && (!best || score > best.score)) {
+      best = {
+        category: sig.category,
+        label: sig.label,
+        score,
+        keyword: hitKeyword,
+        fromName,
+      };
+    }
+  }
+
+  // Fallback when event_type is "Other" with no clear keyword
+  const resolved = best ?? {
+    category: "Special Events" as AlbumCategory,
+    label: event.event_type && event.event_type !== "Other" ? event.event_type : "Special Events",
+    score: 50,
+    keyword: undefined,
+    fromName: false,
+  };
+
+  const confidence = Math.min(99, resolved.score >= 45 ? 96 : resolved.score >= 35 ? 92 : 76);
+
   const avgExposure = aiResults.length
     ? aiResults.reduce((s, r) => s + r.exposure_score, 0) / aiResults.length
     : 80;
   const hasReception = aiResults.some((r) => r.suggested_scene === "Reception");
 
-  return FULL_ALBUM_TEMPLATES.map((template, index) => {
-    let score = 68;
-    const reasons: string[] = [];
+  const matched = FULL_ALBUM_TEMPLATES.filter((t) => t.category === resolved.category)
+    .map((template, index) => {
+      let score = 88;
+      const notes: string[] = [`Tailored for ${resolved.label}`];
+      if (isDarkHex(template.bgHex) && (hasReception || avgExposure < 68 || resolved.category === "Sports & Action")) {
+        score += 7;
+        notes.push("High-contrast action & lighting look");
+      } else if (template.gutterPx <= 5) {
+        score += 4;
+        notes.push("Flush-mount 30-slide panorama");
+      }
+      const tie = (60 - index) * 0.01;
+      return {
+        template,
+        score: Math.min(99, Math.round(score + tie)),
+        reason: notes.join(" · "),
+      };
+    })
+    .sort((a, b) => b.score - a.score);
 
-    if (matchesEventCategory(eventType, template.category)) {
-      score += 22;
-      reasons.push(`Curated for ${template.category}`);
-    }
-    if (isDarkHex(template.bgHex) && (hasReception || avgExposure < 68)) {
-      score += 7;
-      reasons.push("Amplifies evening lights");
-    }
-    if (!isDarkHex(template.bgHex) && template.gutterPx <= 5) {
-      score += 3;
-      reasons.push("Flush-mount panoramic finish");
-    }
-    if (reasons.length === 0) {
-      reasons.push(`30-spread mosaic for ${photoCount} photo(s)`);
-    }
+  const reason = resolved.keyword
+    ? resolved.fromName
+      ? `AI detected "${resolved.keyword}" in "${event.name}" — showing only ${matched.length} ${resolved.label} templates.`
+      : `AI matched event type "${event.event_type}" — showing only ${matched.length} ${resolved.label} templates.`
+    : `Showing ${matched.length} versatile ${resolved.label} templates for ${photoCount} photo(s).`;
 
-    // Small deterministic tie-breaker favoring rich top variety
-    const tie = (54 - index) * 0.01;
-    return {
-      template,
-      score: Math.min(99, Math.round(score + tie)),
-      reason: reasons.join(" · "),
-    };
-  }).sort((a, b) => b.score - a.score);
+  return {
+    category: resolved.category,
+    detectedLabel: resolved.label,
+    matchedKeyword: resolved.keyword,
+    reason,
+    confidence,
+    templates: matched,
+  };
+}
+
+export function recommendTemplates(
+  eventType: string,
+  photoCount: number,
+  aiResults: AIResult[],
+  eventMeta?: { name?: string; venue?: string; description?: string }
+): TemplateRecommendation[] {
+  const match = classifyEventCategory(
+    {
+      name: eventMeta?.name ?? "",
+      event_type: eventType,
+      venue: eventMeta?.venue ?? "",
+      description: eventMeta?.description,
+    },
+    photoCount,
+    aiResults
+  );
+  return match.templates;
 }
 
 /**
@@ -436,6 +657,9 @@ export function applyNaturalLanguageCommand(
 
   // Occasion / style template switches
   const matchByKeyword: [string[], string][] = [
+    [["cricket", "stadium", "match", "sports"], "spt_cricket_stadium"],
+    [["trophy", "champion", "ipl", "blaze"], "spt_match_blaze"],
+    [["jersey", "crimson team"], "spt_team_crimson"],
     [["maroon", "royal", "gold", "karizma"], "wed_royal_maroon"],
     [["silk", "south", "kanjeevaram", "temple"], "wed_south_silk"],
     [["haldi", "marigold", "yellow"], "wed_haldi_marigold"],

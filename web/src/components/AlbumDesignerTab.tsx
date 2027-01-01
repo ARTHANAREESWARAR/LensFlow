@@ -23,19 +23,16 @@ import { Button, Card, Input } from "@/components/ui/primitives";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { getRepositories } from "@/lib/repositories";
 import {
-  ALBUM_CATEGORIES,
   ALBUM_SIZE_SPECS,
-  FULL_ALBUM_TEMPLATES,
   MOSAIC_BLUEPRINTS,
   applyNaturalLanguageCommand,
+  classifyEventCategory,
   exportAlbumToPdf,
   generateAlbumDraft,
   getMosaicBlueprint,
-  recommendTemplates,
   resolveTemplateSpec,
   switchAlbumTemplate,
   validateAlbumQuality,
-  type AlbumCategory,
   type AlbumTemplateSpec,
 } from "@/lib/album/engine";
 import {
@@ -53,17 +50,25 @@ import type {
 } from "@/lib/domain/types";
 import { formatDateTime, generateId, nowIso } from "@/lib/utils";
 
-const QUICK_PROMPTS = [
+const BASE_LAYOUT_PROMPTS = [
   "8 photo panorama",
   "arch layout",
   "cameo portrait",
   "full bleed",
   "shuffle layout",
   "toggle ribbon",
-  "royal maroon",
-  "sangeet dark",
-  "baby blue",
 ];
+
+const THEME_PROMPTS_BY_CATEGORY: Record<string, string[]> = {
+  "Sports & Action": ["stadium floodlight", "trophy gold", "match blaze"],
+  Wedding: ["royal maroon", "south silk", "haldi marigold", "sangeet dark"],
+  Engagement: ["paris minimal", "royal maroon", "sunset"],
+  "Baby Shower": ["baby blue", "baby pink"],
+  Birthday: ["confetti pop", "dark night"],
+  Anniversary: ["silver 25", "golden 50"],
+  Graduation: ["scholar navy"],
+  "Special Events": ["royal maroon", "minimal white"],
+};
 
 /** Renders a crisp miniature Karizma 12×6 panoramic mosaic grid (for template cards & blueprint pickers). */
 function MiniMosaicPreview({
@@ -147,8 +152,7 @@ export function AlbumDesignerTab({
     useState<AlbumTemplateId>("wed_royal_maroon");
   const [selectedSize, setSelectedSize] = useState<AlbumSize>("12x36");
 
-  // 54-template browser filters
-  const [categoryFilter, setCategoryFilter] = useState<"All" | AlbumCategory>("All");
+  // AI-matched template browser (strictly shows ONLY templates matching this event)
   const [templateSearch, setTemplateSearch] = useState("");
   const [showTemplateBrowser, setShowTemplateBrowser] = useState(true);
 
@@ -183,40 +187,30 @@ export function AlbumDesignerTab({
     [media]
   );
 
-  const recommendations = useMemo(
-    () => recommendTemplates(event.event_type, media.length, aiResults),
-    [event.event_type, media.length, aiResults]
+  const aiMatch = useMemo(
+    () => classifyEventCategory(event, media.length, aiResults),
+    [event, media.length, aiResults]
   );
-
-  const recScoreMap = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const r of recommendations) m.set(r.template.id, r.score);
-    return m;
-  }, [recommendations]);
-
-  const categoryCounts = useMemo(() => {
-    const counts: Record<string, number> = { All: FULL_ALBUM_TEMPLATES.length };
-    for (const t of FULL_ALBUM_TEMPLATES) {
-      counts[t.category] = (counts[t.category] ?? 0) + 1;
-    }
-    return counts;
-  }, []);
 
   const filteredTemplates = useMemo(() => {
     const q = templateSearch.trim().toLowerCase();
-    return FULL_ALBUM_TEMPLATES.filter((t) => {
-      if (categoryFilter !== "All" && t.category !== categoryFilter) return false;
+    return aiMatch.templates.filter(({ template: t }) => {
       if (
         q &&
         !t.name.toLowerCase().includes(q) &&
-        !t.category.toLowerCase().includes(q) &&
         !t.tagline.toLowerCase().includes(q)
       ) {
         return false;
       }
       return true;
-    }).sort((a, b) => (recScoreMap.get(b.id) ?? 0) - (recScoreMap.get(a.id) ?? 0));
-  }, [categoryFilter, templateSearch, recScoreMap]);
+    });
+  }, [aiMatch, templateSearch]);
+
+  const savedAlbumMismatchesCategory = useMemo(() => {
+    if (!album) return false;
+    const savedTpl = resolveTemplateSpec(album.template_id);
+    return savedTpl.category !== aiMatch.category;
+  }, [album, aiMatch.category]);
 
   const loadData = useCallback(async () => {
     if (!activeStudio) return;
@@ -228,15 +222,23 @@ export function AlbumDesignerTab({
         repos.albums.listByEvent(activeStudio.id, event.id).catch(() => []),
       ]);
       setAiResults(aiList);
+      const match = classifyEventCategory(event, media.length, aiList);
+      const bestTplId = match.templates[0]?.template.id ?? "wed_royal_maroon";
+
       if (albums[0]) {
+        const savedTpl = resolveTemplateSpec(albums[0].template_id);
         setAlbum(albums[0]);
-        setSelectedTemplate(albums[0].template_id);
         setSelectedSize(albums[0].album_size);
-        setShowTemplateBrowser(false);
+        if (savedTpl.category !== match.category) {
+          setSelectedTemplate(bestTplId);
+          setShowTemplateBrowser(true);
+        } else {
+          setSelectedTemplate(albums[0].template_id);
+          setShowTemplateBrowser(false);
+        }
         setBookViewIndex(0);
       } else {
-        const recs = recommendTemplates(event.event_type, media.length, aiList);
-        if (recs[0]) setSelectedTemplate(recs[0].template.id);
+        setSelectedTemplate(bestTplId);
         setShowTemplateBrowser(true);
       }
     } catch (err) {
@@ -244,7 +246,7 @@ export function AlbumDesignerTab({
     } finally {
       setLoading(false);
     }
-  }, [activeStudio, event.id, event.event_type, media.length]);
+  }, [activeStudio, event, media.length]);
 
   useEffect(() => {
     loadData();
@@ -257,7 +259,13 @@ export function AlbumDesignerTab({
 
   const handleGenerateDraft = async (overrideTemplateId?: string) => {
     if (!activeStudio || !profile || media.length === 0) return;
-    const tplId = overrideTemplateId ?? selectedTemplate;
+    const candidateTpl = overrideTemplateId ?? selectedTemplate;
+    const candidateSpec = resolveTemplateSpec(candidateTpl);
+    // Ensure generated album strictly uses an AI-matched template for this event
+    const tplId =
+      candidateSpec.category === aiMatch.category
+        ? candidateTpl
+        : aiMatch.templates[0]?.template.id ?? candidateTpl;
     setError(null);
     setNotice(null);
     setSaving(true);
@@ -487,7 +495,7 @@ export function AlbumDesignerTab({
   if (loading) {
     return (
       <Card className="mt-6 p-10 text-center text-sm text-slate-500">
-        Loading 54 Panoramic Album Templates &amp; 3D Studio...
+        Asking AI for templates suitable for &ldquo;{event.name}&rdquo;...
       </Card>
     );
   }
@@ -513,18 +521,18 @@ export function AlbumDesignerTab({
         </div>
       )}
 
-      {/* Hero Header & 54-Template Gallery Browser */}
+      {/* AI Event-Specific Template Browser (strictly matched templates only) */}
       <Card className="overflow-hidden border-slate-800 bg-gradient-to-br from-slate-950 via-[#151324] to-slate-900 p-6 text-white shadow-xl">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
-              <Sparkles className="h-3 w-3" /> 54 Occasion Templates · 30 Slides Each · 3D Folding Album
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 ring-1 ring-emerald-400/30">
+              <Sparkles className="h-3 w-3" /> AI Matched: {aiMatch.detectedLabel} · {aiMatch.confidence}% · {aiMatch.templates.length} Templates
             </span>
             <h2 className="mt-2 text-lg font-bold">
-              {album ? album.title : "Choose Your Panoramic Album Template"}
+              {album ? album.title : `${aiMatch.detectedLabel} Album Templates`}
             </h2>
             <p className="mt-1 text-xs text-slate-300">
-              Karizma / Canvera flush-mount panoramic mosaic spreads for Weddings, Engagements, Baby Showers, Birthdays, Anniversaries, Graduations &amp; Special Events.
+              {aiMatch.reason} Other occasion templates are automatically hidden.
             </p>
           </div>
 
@@ -555,8 +563,8 @@ export function AlbumDesignerTab({
               {saving
                 ? "Building 30 slides..."
                 : album
-                ? "Rebuild 30-Slide Album"
-                : "Generate 30-Slide Album"}
+                ? `Rebuild 30-Slide ${aiMatch.category} Album`
+                : `Generate 30-Slide Album`}
             </Button>
 
             {album && (
@@ -571,7 +579,7 @@ export function AlbumDesignerTab({
                   </>
                 ) : (
                   <>
-                    Browse All 54 Templates <ChevronDown className="h-3.5 w-3.5" />
+                    {aiMatch.templates.length} Matched Templates <ChevronDown className="h-3.5 w-3.5" />
                   </>
                 )}
               </button>
@@ -579,48 +587,44 @@ export function AlbumDesignerTab({
           </div>
         </div>
 
-        {/* Collapsible 54-Template Browser */}
+        {/* Helpful notice when an older saved album used a template from a different occasion */}
+        {savedAlbumMismatchesCategory && album && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/40 bg-amber-500/15 px-4 py-2.5 text-xs text-amber-100">
+            <span>
+              Your previous draft used <strong>{activeTemplate.name} ({activeTemplate.category})</strong>, which doesn&apos;t match{" "}
+              <strong>{aiMatch.detectedLabel}</strong>. Click any suitable template below to switch immediately, or click <strong>Rebuild 30-Slide {aiMatch.category} Album</strong>.
+            </span>
+          </div>
+        )}
+
+        {/* Strictly Matched Template Grid (ONLY this event's occasion) */}
         {showTemplateBrowser && (
           <div className="mt-5 space-y-4 border-t border-white/10 pt-5">
-            {/* Category Filter Pills + Search */}
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(["All", ...ALBUM_CATEGORIES] as const).map((cat) => {
-                  const active = categoryFilter === cat;
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setCategoryFilter(cat)}
-                      className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
-                        active
-                          ? "bg-amber-400 text-slate-950 shadow"
-                          : "bg-white/10 text-slate-200 hover:bg-white/20"
-                      }`}
-                    >
-                      {cat} ({categoryCounts[cat] ?? 0})
-                    </button>
-                  );
-                })}
+              <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
+                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                <span>
+                  Showing ONLY {aiMatch.detectedLabel} templates ({filteredTemplates.length}) — each includes 30 panoramic inner slides
+                </span>
               </div>
 
-              <div className="relative w-full sm:w-56">
-                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
-                <input
-                  value={templateSearch}
-                  onChange={(e) => setTemplateSearch(e.target.value)}
-                  placeholder="Search 54 templates..."
-                  className="w-full rounded-lg border border-white/15 bg-white/10 py-1.5 pl-8 pr-3 text-xs text-white placeholder-slate-400 focus:border-amber-400 focus:outline-none"
-                />
-              </div>
+              {aiMatch.templates.length > 4 && (
+                <div className="relative w-full sm:w-56">
+                  <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    value={templateSearch}
+                    onChange={(e) => setTemplateSearch(e.target.value)}
+                    placeholder={`Search ${aiMatch.category}...`}
+                    className="w-full rounded-lg border border-white/15 bg-white/10 py-1.5 pl-8 pr-3 text-xs text-white placeholder-slate-400 focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
+              )}
             </div>
 
-            {/* Template Grid with Real Mosaic Previews */}
-            <div className="grid max-h-[440px] gap-3 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {filteredTemplates.map((tpl) => {
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {filteredTemplates.map(({ template: tpl, score, reason }, idx) => {
                 const isSelected =
                   (album?.template_id ?? selectedTemplate) === tpl.id;
-                const matchScore = recScoreMap.get(tpl.id) ?? 75;
                 return (
                   <button
                     key={tpl.id}
@@ -651,11 +655,11 @@ export function AlbumDesignerTab({
                         </p>
                       </div>
                       <span className="shrink-0 rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-300">
-                        {matchScore}%
+                        {idx === 0 ? `Best ${score}%` : `${score}%`}
                       </span>
                     </div>
                     <p className="mt-1 line-clamp-1 text-[10px] text-slate-400">
-                      {tpl.tagline}
+                      {reason} · {tpl.tagline}
                     </p>
                   </button>
                 );
@@ -676,7 +680,7 @@ export function AlbumDesignerTab({
             Ready to build a 30-slide album from {media.length} photo(s)
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Pick any of the 54 occasion templates above and click{" "}
+            Pick any AI-matched {aiMatch.detectedLabel} template above and click{" "}
             <strong>Generate 30-Slide Album</strong> to open it inside our 3D folding book viewer.
           </p>
         </Card>
@@ -1019,7 +1023,10 @@ export function AlbumDesignerTab({
                 </Button>
               </form>
               <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {QUICK_PROMPTS.map((qp) => (
+                {[
+                  ...BASE_LAYOUT_PROMPTS,
+                  ...(THEME_PROMPTS_BY_CATEGORY[aiMatch.category] ?? []),
+                ].map((qp) => (
                   <button
                     key={qp}
                     type="button"

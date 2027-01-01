@@ -395,6 +395,32 @@ export function createFirebaseRepositories(): DataRepositories {
         await batch.commit();
         return qr;
       },
+      async updatePolicy(
+        qrToken: string,
+        accessPolicy: EventQR["access_policy"]
+      ): Promise<void> {
+        const db = getDb();
+        const now = nowIso();
+        const { password_hash, ...safePolicy } = accessPolicy;
+        const batch = writeBatch(db);
+        batch.update(
+          doc(db, COLLECTIONS.eventQrs, qrToken),
+          stripUndefined({
+            access_policy: accessPolicy,
+            updated_at: now,
+          })
+        );
+        batch.update(
+          doc(db, COLLECTIONS.eventQrPreviews, qrToken),
+          stripUndefined({
+            access_policy: {
+              ...safePolicy,
+              requires_password: Boolean(password_hash),
+            },
+          })
+        );
+        await batch.commit();
+      },
       async revoke(qrId: string, revokedByUserId: string): Promise<void> {
         const db = getDb();
         const now = nowIso();

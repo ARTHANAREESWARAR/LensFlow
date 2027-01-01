@@ -94,8 +94,10 @@ export function EventDetailClient() {
   const [qrExpiryDays, setQrExpiryDays] = useState(30);
   const [allowSelfie, setAllowSelfie] = useState(true);
   const [allowManual, setAllowManual] = useState(true);
-  const [allowDownloads, setAllowDownloads] = useState(false);
+  const [allowDownloads, setAllowDownloads] = useState(true);
   const [creatingQr, setCreatingQr] = useState(false);
+  const [savingPolicy, setSavingPolicy] = useState(false);
+  const [qrNotice, setQrNotice] = useState<string | null>(null);
 
   const activeQr = qrs.find((q) => q.is_active) ?? null;
 
@@ -127,6 +129,54 @@ export function EventDetailClient() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (!activeQr) return;
+    setQrMode(activeQr.access_policy.mode);
+    setAllowSelfie(activeQr.access_policy.allow_selfie_matching);
+    setAllowManual(activeQr.access_policy.allow_manual_browsing);
+    setAllowDownloads(activeQr.access_policy.allow_downloads);
+  }, [activeQr]);
+
+  const handleSavePolicy = async () => {
+    if (!activeQr || !activeStudio || !event || !profile) return;
+    setError(null);
+    setQrNotice(null);
+    setSavingPolicy(true);
+    try {
+      const repos = getRepositories();
+      const nextPasswordHash =
+        qrMode === "password"
+          ? qrPassword.trim()
+            ? await sha256Hex(`${event.id}:${qrPassword.trim()}`)
+            : activeQr.access_policy.password_hash
+          : undefined;
+      const nextPolicy: EventQR["access_policy"] = {
+        ...activeQr.access_policy,
+        mode: qrMode,
+        password_hash: nextPasswordHash,
+        allow_selfie_matching: allowSelfie,
+        allow_manual_browsing: allowManual,
+        allow_downloads: allowDownloads,
+      };
+      await repos.eventQrs.updatePolicy(activeQr.token, nextPolicy);
+      setQrs((prev) =>
+        prev.map((q) =>
+          q.id === activeQr.id ? { ...q, access_policy: nextPolicy } : q
+        )
+      );
+      setQrPassword("");
+      setQrNotice(
+        `QR settings saved on the same link! Guest downloads are now ${
+          allowDownloads ? "ENABLED" : "disabled"
+        }.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save QR policy.");
+    } finally {
+      setSavingPolicy(false);
+    }
+  };
 
   useEffect(() => {
     if (!activeQr || typeof window === "undefined") {
@@ -872,12 +922,29 @@ export function EventDetailClient() {
                 </label>
               </div>
 
+              {qrNotice && (
+                <div className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-700 ring-1 ring-emerald-200">
+                  {qrNotice}
+                </div>
+              )}
+
               {can("qr:manage") && (
                 <div className="space-y-2">
+                  {activeQr && (
+                    <Button
+                      className="w-full"
+                      onClick={handleSavePolicy}
+                      disabled={savingPolicy || creatingQr}
+                    >
+                      <Check className="h-4 w-4" />
+                      {savingPolicy ? "Saving settings..." : "Save Policy (keeps same QR link)"}
+                    </Button>
+                  )}
                   <Button
+                    variant={activeQr ? "secondary" : "primary"}
                     className="w-full"
                     onClick={() => handleGenerateQr(Boolean(activeQr))}
-                    disabled={creatingQr}
+                    disabled={creatingQr || savingPolicy}
                   >
                     <QrCode className="h-4 w-4" />
                     {creatingQr
@@ -887,8 +954,8 @@ export function EventDetailClient() {
                       : "Generate Event QR"}
                   </Button>
                   {activeQr && (
-                    <p className="text-center text-[11px] text-amber-700">
-                      Note: Generating a new QR URL revokes the old link. Any already-published photos are automatically copied to the new QR.
+                    <p className="text-center text-[11px] text-slate-500">
+                      Use <strong>Save Policy</strong> to enable/disable downloads without changing the QR link.
                     </p>
                   )}
                 </div>

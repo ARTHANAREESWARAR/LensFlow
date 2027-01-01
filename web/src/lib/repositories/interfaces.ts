@@ -82,6 +82,10 @@ export interface EventQRRepository {
   create(
     qr: Omit<EventQR, "id" | "token" | "scan_count" | "created_at" | "updated_at">
   ): Promise<EventQR>;
+  updatePolicy(
+    qrToken: string,
+    accessPolicy: EventQR["access_policy"]
+  ): Promise<void>;
   revoke(qrId: string, revokedByUserId: string): Promise<void>;
   incrementScanCount(qrId: string): Promise<void>;
 }

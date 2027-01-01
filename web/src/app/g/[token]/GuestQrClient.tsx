@@ -574,14 +574,22 @@ export function GuestQrClient() {
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           {preview.access_policy.allow_downloads && (item.download_url || item.thumbnail_url) && (
-                            <a
-                              href={item.download_url || item.thumbnail_url}
-                              download={item.file_name}
-                              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-indigo-600"
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const href = item.download_url || item.thumbnail_url;
+                                const a = document.createElement("a");
+                                a.href = href;
+                                a.download = item.file_name || "photo.jpg";
+                                document.body.appendChild(a);
+                                a.click();
+                                a.remove();
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
                               title="Download photo"
                             >
-                              <Download className="h-3.5 w-3.5" />
-                            </a>
+                              <Download className="h-3.5 w-3.5" /> Save
+                            </button>
                           )}
                           <button
                             onClick={() => handleReportMatch(item)}

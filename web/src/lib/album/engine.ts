@@ -156,11 +156,40 @@ export function recommendTemplates(
     .sort((a, b) => b.score - a.score);
 }
 
+const BEHANCE_SPREAD_SEQUENCE: SpreadLayoutType[] = [
+  "editorial_arch",
+  "magazine_overlap",
+  "split_monogram",
+  "triptych_story",
+  "film_strip",
+  "full_bleed",
+];
+
 function chooseLayoutForBatch(count: number, index: number): SpreadLayoutType {
-  if (count <= 1) return "full_bleed";
-  if (count === 2) return "split_2";
-  if (count === 3) return "feature_3";
-  return index % 2 === 0 ? "grid_4" : "feature_3";
+  if (index === 0) return count >= 2 ? "magazine_overlap" : "full_bleed";
+  if (count <= 1) return index % 2 === 1 ? "editorial_arch" : "full_bleed";
+  if (count === 2) return index % 2 === 0 ? "split_monogram" : "editorial_arch";
+  if (count === 3) return index % 2 === 0 ? "triptych_story" : "magazine_overlap";
+  return BEHANCE_SPREAD_SEQUENCE[index % BEHANCE_SPREAD_SEQUENCE.length] === "full_bleed"
+    ? "film_strip"
+    : "film_strip";
+}
+
+/**
+ * Extracts a luxury couple/event monogram (e.g. "Raj & karthiga" -> "R & K").
+ */
+export function extractMonogram(eventName: string): string {
+  const ampParts = eventName.split(/\s*(?:&|and|\+)\s*/i).filter(Boolean);
+  if (ampParts.length >= 2) {
+    const a = ampParts[0].trim().charAt(0).toUpperCase();
+    const b = ampParts[1].trim().charAt(0).toUpperCase();
+    if (a && b) return `${a} & ${b}`;
+  }
+  const words = eventName.trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0][0].toUpperCase()} · ${words[1][0].toUpperCase()}`;
+  }
+  return eventName.slice(0, 2).toUpperCase() || "LF";
 }
 
 export function generateAlbumDraft(params: {
@@ -313,6 +342,27 @@ export function applyNaturalLanguageCommand(
     return { album: next, summary: "No active spread selected." };
   }
 
+  if (lower.includes("arch") || lower.includes("curve") || lower.includes("window")) {
+    spread.layout = "editorial_arch";
+    return { album: next, summary: `Applied Behance Editorial Arch layout to Spread ${activeSpreadIndex + 1}.` };
+  }
+  if (lower.includes("overlap") || lower.includes("magazine") || lower.includes("vogue") || lower.includes("editorial")) {
+    spread.layout = "magazine_overlap";
+    return { album: next, summary: `Applied Magazine Overlap layout to Spread ${activeSpreadIndex + 1}.` };
+  }
+  if (lower.includes("triptych") || lower.includes("column") || lower.includes("three")) {
+    spread.layout = "triptych_story";
+    return { album: next, summary: `Applied 3-Column Triptych layout to Spread ${activeSpreadIndex + 1}.` };
+  }
+  if (lower.includes("monogram") || lower.includes("center") || lower.includes("crest")) {
+    spread.layout = "split_monogram";
+    return { album: next, summary: `Applied Split Monogram spread to Spread ${activeSpreadIndex + 1}.` };
+  }
+  if (lower.includes("film") || lower.includes("strip") || lower.includes("contact")) {
+    spread.layout = "film_strip";
+    return { album: next, summary: `Applied Analog Film Strip layout to Spread ${activeSpreadIndex + 1}.` };
+  }
+
   if (lower.includes("full bleed") || lower.includes("single") || lower.includes("one photo")) {
     spread.layout = "full_bleed";
     spread.media_asset_ids = spread.media_asset_ids.slice(0, 1);
@@ -348,14 +398,16 @@ export function applyNaturalLanguageCommand(
 
   if (lower.includes("shuffle") || lower.includes("reorder") || lower.includes("swap") || lower.includes("regenerate")) {
     spread.media_asset_ids.reverse();
-    const order: SpreadLayoutType[] = ["full_bleed", "split_2", "feature_3", "grid_4"];
+    const order: SpreadLayoutType[] = [
+      "editorial_arch",
+      "magazine_overlap",
+      "split_monogram",
+      "triptych_story",
+      "film_strip",
+      "full_bleed",
+    ];
     const nextLayout = order[(order.indexOf(spread.layout) + 1) % order.length];
-    spread.layout =
-      spread.media_asset_ids.length === 1
-        ? "full_bleed"
-        : spread.media_asset_ids.length === 2
-        ? "split_2"
-        : nextLayout;
+    spread.layout = nextLayout;
     return {
       album: next,
       summary: `Regenerated Spread ${activeSpreadIndex + 1} arrangement (${spread.layout.replace("_", " ")}).`,
@@ -365,7 +417,7 @@ export function applyNaturalLanguageCommand(
   return {
     album: next,
     summary:
-      'Try: "use fewer photos on this spread", "make this full bleed", "use grid layout", "shuffle spread", or "switch to dark theme".',
+      'Try: "use arch layout", "magazine overlap", "triptych", "monogram spread", "film strip", "use fewer photos", or "dark theme".',
   };
 }
 
@@ -581,10 +633,36 @@ export async function exportAlbumToPdf(
 
     if (ids.length <= 1 || spread.layout === "full_bleed") {
       slots.push({ x: contentX, y: contentY, w: contentW, h: contentH });
-    } else if (ids.length === 2 || spread.layout === "split_2") {
-      const w = (contentW - gap) / 2;
+    } else if (spread.layout === "triptych_story" && ids.length >= 3) {
+      const w = (contentW - gap * 2) / 3;
       slots.push({ x: contentX, y: contentY, w, h: contentH });
       slots.push({ x: contentX + w + gap, y: contentY, w, h: contentH });
+      slots.push({ x: contentX + (w + gap) * 2, y: contentY, w, h: contentH });
+    } else if (spread.layout === "film_strip") {
+      const count = Math.min(4, Math.max(1, ids.length));
+      const w = (contentW - gap * (count - 1)) / count;
+      const h = contentH * 0.68;
+      const y = contentY + (contentH - h) / 2;
+      for (let i = 0; i < count; i++) {
+        slots.push({ x: contentX + i * (w + gap), y, w, h });
+      }
+    } else if (spread.layout === "magazine_overlap" && ids.length >= 2) {
+      slots.push({ x: contentX, y: contentY, w: contentW * 0.56, h: contentH });
+      slots.push({
+        x: contentX + contentW * 0.48,
+        y: contentY + contentH * 0.2,
+        w: contentW * 0.48,
+        h: contentH * 0.66,
+      });
+    } else if (
+      ids.length === 2 ||
+      spread.layout === "split_2" ||
+      spread.layout === "split_monogram" ||
+      spread.layout === "editorial_arch"
+    ) {
+      const w = (contentW - gap * 1.6) / 2;
+      slots.push({ x: contentX, y: contentY, w, h: contentH });
+      slots.push({ x: contentX + w + gap * 1.6, y: contentY, w, h: contentH });
     } else if (spread.layout === "feature_3" || ids.length === 3) {
       const leftW = contentW * 0.58;
       const rightW = contentW - leftW - gap;

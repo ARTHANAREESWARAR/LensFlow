@@ -25,6 +25,7 @@ import {
   ALBUM_TEMPLATES,
   applyNaturalLanguageCommand,
   exportAlbumToPdf,
+  extractMonogram,
   generateAlbumDraft,
   recommendTemplates,
   validateAlbumQuality,
@@ -42,20 +43,28 @@ import type {
 import { formatDateTime, generateId, nowIso } from "@/lib/utils";
 
 const LAYOUT_OPTIONS: { id: SpreadLayoutType; label: string }[] = [
-  { id: "full_bleed", label: "Full Bleed (1)" },
+  { id: "editorial_arch", label: "Arch Window" },
+  { id: "magazine_overlap", label: "Magazine Overlap" },
+  { id: "triptych_story", label: "Triptych (3)" },
+  { id: "split_monogram", label: "Monogram Crest" },
+  { id: "film_strip", label: "Film Strip" },
+  { id: "full_bleed", label: "Full Bleed" },
   { id: "split_2", label: "2-Up Split" },
   { id: "feature_3", label: "3-Up Feature" },
   { id: "grid_4", label: "4-Up Grid" },
 ];
 
 const QUICK_PROMPTS = [
-  "use fewer photos on this spread",
-  "make this full bleed",
-  "use grid layout",
+  "use arch layout",
+  "magazine overlap",
+  "monogram spread",
+  "triptych",
+  "film strip",
   "switch to dark theme",
-  "switch to minimal theme",
-  "shuffle spread",
+  "use fewer photos on this spread",
 ];
+
+const SERIF_FONT = 'Georgia, "Times New Roman", serif';
 
 export function AlbumDesignerTab({
   event,
@@ -526,9 +535,18 @@ export function AlbumDesignerTab({
                 {showBleedGuides && (
                   <div
                     className="pointer-events-none absolute inset-3 rounded-lg border border-dashed"
-                    style={{ borderColor: `${activeTemplate.accentHex}90` }}
+                    style={{ borderColor: `${activeTemplate.accentHex}75` }}
                   />
                 )}
+
+                {/* Real open-book center spine crease shadow */}
+                <div
+                  className="pointer-events-none absolute inset-y-0 left-1/2 z-20 w-8 -translate-x-1/2"
+                  style={{
+                    background:
+                      "linear-gradient(to right, transparent, rgba(0,0,0,0.09) 48%, rgba(0,0,0,0.16) 50%, rgba(0,0,0,0.06) 53%, transparent)",
+                  }}
+                />
 
                 <AnimatePresence mode="wait">
                   <motion.div
@@ -537,33 +555,263 @@ export function AlbumDesignerTab({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -8 }}
                     transition={{ duration: 0.28 }}
-                    className="relative z-10 p-6 sm:p-8"
+                    className="relative z-10 p-6 sm:p-9"
                   >
-                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                    {/* Editorial issue header bar */}
+                    <div
+                      className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b pb-2.5"
+                      style={{ borderColor: `${activeTemplate.borderHex}` }}
+                    >
                       <input
                         value={activeSpread.title}
                         onChange={(e) =>
                           updateSpread(activeSpreadIdx, { title: e.target.value })
                         }
-                        className="bg-transparent text-base font-bold focus:outline-none focus:underline"
-                        style={{ color: activeTemplate.textHex }}
+                        className="bg-transparent text-lg font-medium tracking-wide focus:outline-none focus:underline"
+                        style={{
+                          color: activeTemplate.textHex,
+                          fontFamily: SERIF_FONT,
+                        }}
                       />
                       <span
-                        className="text-[11px] font-medium"
+                        className="text-[10px] font-semibold uppercase tracking-[0.22em]"
                         style={{ color: activeTemplate.mutedTextHex }}
                       >
-                        Spread {activeSpreadIdx + 1} / {album.spreads.length} ·{" "}
-                        {ALBUM_SIZE_SPECS[album.album_size].label}
+                        VOL. 01 · SPREAD {String(activeSpreadIdx + 1).padStart(2, "0")}/
+                        {String(album.spreads.length).padStart(2, "0")}
                       </span>
                     </div>
 
-                    {/* Dynamic Spread Layout */}
+                    {/* Behance Editorial Spread Layouts */}
                     {activeSpread.media_asset_ids.length === 0 ? (
                       <div className="flex h-64 items-center justify-center rounded-xl border border-dashed border-slate-400/50 text-xs opacity-70">
                         Empty spread — assign photos or regenerate.
                       </div>
+                    ) : activeSpread.layout === "editorial_arch" ? (
+                      /* BEHANCE ARCH WINDOW SPREAD */
+                      <div className="grid aspect-[16/10] grid-cols-12 items-center gap-6 px-2">
+                        <div className="col-span-5 flex h-full flex-col justify-between py-4 pr-2">
+                          <span
+                            className="text-[10px] font-semibold uppercase tracking-[0.26em]"
+                            style={{ color: activeTemplate.accentHex }}
+                          >
+                            Chapter {String(activeSpreadIdx + 1).padStart(2, "0")}
+                          </span>
+                          <div>
+                            <p
+                              className="text-2xl italic leading-tight sm:text-3xl"
+                              style={{ fontFamily: SERIF_FONT, color: activeTemplate.textHex }}
+                            >
+                              {activeSpread.title}
+                            </p>
+                            <div
+                              className="my-3 h-px w-12"
+                              style={{ backgroundColor: activeTemplate.accentHex }}
+                            />
+                            <p
+                              className="text-xs leading-relaxed"
+                              style={{ color: activeTemplate.mutedTextHex }}
+                            >
+                              {activeSpread.caption ||
+                                `${event.event_type} · ${event.venue}`}
+                            </p>
+                          </div>
+                          {activeSpread.media_asset_ids[1] && (
+                            <div
+                              className="h-20 w-28 overflow-hidden border p-1 shadow-sm"
+                              style={{
+                                borderColor: activeTemplate.borderHex,
+                                backgroundColor: activeTemplate.cardBgHex,
+                              }}
+                            >
+                              <img
+                                src={
+                                  mediaById.get(activeSpread.media_asset_ids[1])
+                                    ?.thumbnail_url ?? ""
+                                }
+                                alt="Inset memory"
+                                className="h-full w-full object-cover"
+                              />
+                            </div>
+                          )}
+                        </div>
+                        <div className="col-span-7 flex h-full items-end justify-center">
+                          <div
+                            className="relative h-full w-4/5 overflow-hidden rounded-t-full border p-1.5 shadow-lg"
+                            style={{
+                              borderColor: activeTemplate.accentHex,
+                              backgroundColor: activeTemplate.cardBgHex,
+                            }}
+                          >
+                            <img
+                              src={
+                                mediaById.get(activeSpread.media_asset_ids[0])
+                                  ?.thumbnail_url ?? ""
+                              }
+                              alt="Arch portrait"
+                              className="h-full w-full rounded-t-full object-cover"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ) : activeSpread.layout === "magazine_overlap" ? (
+                      /* VOGUE / KINFOLK ASYMMETRIC OVERLAP */
+                      <div className="relative aspect-[16/10] w-full">
+                        <div className="h-full w-[58%] overflow-hidden rounded-sm shadow-md">
+                          <img
+                            src={
+                              mediaById.get(activeSpread.media_asset_ids[0])
+                                ?.thumbnail_url ?? ""
+                            }
+                            alt="Hero left"
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                        <div className="absolute right-2 top-3 text-right">
+                          <p
+                            className="text-[10px] font-semibold uppercase tracking-[0.26em]"
+                            style={{ color: activeTemplate.accentHex }}
+                          >
+                            {event.event_type} Edition
+                          </p>
+                          <p
+                            className="mt-1 text-xl italic sm:text-2xl"
+                            style={{ fontFamily: SERIF_FONT, color: activeTemplate.textHex }}
+                          >
+                            {extractMonogram(event.name)}
+                          </p>
+                        </div>
+                        {activeSpread.media_asset_ids[1] && (
+                          <div
+                            className="absolute bottom-5 right-3 h-[60%] w-[48%] border-[6px] shadow-2xl"
+                            style={{
+                              borderColor: activeTemplate.cardBgHex,
+                              backgroundColor: activeTemplate.cardBgHex,
+                            }}
+                          >
+                            <img
+                              src={
+                                mediaById.get(activeSpread.media_asset_ids[1])
+                                  ?.thumbnail_url ?? ""
+                              }
+                              alt="Overlapping frame"
+                              className="h-full w-full object-cover"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    ) : activeSpread.layout === "triptych_story" ? (
+                      /* 3-COLUMN EDITORIAL TRIPTYCH */
+                      <div className="grid aspect-[16/10] grid-cols-3 gap-3.5 px-1">
+                        {[0, 1, 2].map((slotIdx) => {
+                          const id = activeSpread.media_asset_ids[slotIdx];
+                          const src = id ? mediaById.get(id)?.thumbnail_url : "";
+                          return (
+                            <div
+                              key={slotIdx}
+                              className={`overflow-hidden border p-1 shadow-sm ${
+                                slotIdx === 1 ? "-translate-y-2" : "translate-y-2"
+                              }`}
+                              style={{
+                                borderColor: activeTemplate.borderHex,
+                                backgroundColor: activeTemplate.cardBgHex,
+                              }}
+                            >
+                              {src ? (
+                                <img
+                                  src={src}
+                                  alt={`Column ${slotIdx + 1}`}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <div className="flex h-full items-center justify-center text-[10px] opacity-40">
+                                  Empty
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : activeSpread.layout === "split_monogram" ? (
+                      /* SYMMETRICAL MONOGRAM CENTER-FOLD */
+                      <div className="relative grid aspect-[16/10] grid-cols-2 gap-8 px-1">
+                        <div className="overflow-hidden border p-1.5 shadow-md" style={{ borderColor: activeTemplate.borderHex, backgroundColor: activeTemplate.cardBgHex }}>
+                          <img
+                            src={
+                              mediaById.get(activeSpread.media_asset_ids[0])
+                                ?.thumbnail_url ?? ""
+                            }
+                            alt="Left page"
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                        <div className="overflow-hidden border p-1.5 shadow-md" style={{ borderColor: activeTemplate.borderHex, backgroundColor: activeTemplate.cardBgHex }}>
+                          <img
+                            src={
+                              mediaById.get(
+                                activeSpread.media_asset_ids[1] ??
+                                  activeSpread.media_asset_ids[0]
+                              )?.thumbnail_url ?? ""
+                            }
+                            alt="Right page"
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                        {/* Center Monogram Crest */}
+                        <div
+                          className="absolute left-1/2 top-1/2 z-30 flex h-20 w-20 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full border-2 shadow-xl"
+                          style={{
+                            backgroundColor: activeTemplate.bgHex,
+                            borderColor: activeTemplate.accentHex,
+                            color: activeTemplate.textHex,
+                          }}
+                        >
+                          <span
+                            className="text-sm font-bold tracking-widest"
+                            style={{ fontFamily: SERIF_FONT }}
+                          >
+                            {extractMonogram(event.name)}
+                          </span>
+                          <span
+                            className="mt-0.5 text-[8px] uppercase tracking-[0.2em]"
+                            style={{ color: activeTemplate.accentHex }}
+                          >
+                            {event.event_date?.slice(0, 4) || "2027"}
+                          </span>
+                        </div>
+                      </div>
+                    ) : activeSpread.layout === "film_strip" ? (
+                      /* ANALOG CONTACT-SHEET / FILM STRIP */
+                      <div className="flex aspect-[16/10] flex-col justify-center gap-4">
+                        <div
+                          className="border-y py-5"
+                          style={{ borderColor: activeTemplate.accentHex }}
+                        >
+                          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                            {activeSpread.media_asset_ids
+                              .slice(0, 4)
+                              .map((id, i) => (
+                                <div key={`${id}-${i}`} className="space-y-1.5">
+                                  <div className="aspect-[3/4] overflow-hidden shadow-md">
+                                    <img
+                                      src={mediaById.get(id)?.thumbnail_url ?? ""}
+                                      alt={`Frame ${i + 1}`}
+                                      className="h-full w-full object-cover"
+                                    />
+                                  </div>
+                                  <p
+                                    className="font-mono text-[9px] tracking-widest"
+                                    style={{ color: activeTemplate.mutedTextHex }}
+                                  >
+                                    FRAME {String(i + 1).padStart(2, "0")}A
+                                  </p>
+                                </div>
+                              ))}
+                          </div>
+                        </div>
+                      </div>
                     ) : activeSpread.layout === "full_bleed" ? (
-                      <div className="aspect-[16/10] overflow-hidden rounded-xl shadow-md">
+                      <div className="aspect-[16/10] overflow-hidden shadow-md">
                         <img
                           src={
                             mediaById.get(activeSpread.media_asset_ids[0])
@@ -574,11 +822,12 @@ export function AlbumDesignerTab({
                         />
                       </div>
                     ) : activeSpread.layout === "split_2" ? (
-                      <div className="grid aspect-[16/10] grid-cols-2 gap-3">
+                      <div className="grid aspect-[16/10] grid-cols-2 gap-4">
                         {activeSpread.media_asset_ids.slice(0, 2).map((id) => (
                           <div
                             key={id}
-                            className="overflow-hidden rounded-xl shadow-md"
+                            className="overflow-hidden border p-1 shadow-md"
+                            style={{ borderColor: activeTemplate.borderHex, backgroundColor: activeTemplate.cardBgHex }}
                           >
                             <img
                               src={mediaById.get(id)?.thumbnail_url ?? ""}
@@ -590,7 +839,7 @@ export function AlbumDesignerTab({
                       </div>
                     ) : activeSpread.layout === "feature_3" ? (
                       <div className="grid aspect-[16/10] grid-cols-12 gap-3">
-                        <div className="col-span-7 overflow-hidden rounded-xl shadow-md">
+                        <div className="col-span-7 overflow-hidden shadow-md">
                           <img
                             src={
                               mediaById.get(activeSpread.media_asset_ids[0])
@@ -604,7 +853,7 @@ export function AlbumDesignerTab({
                           {activeSpread.media_asset_ids.slice(1, 3).map((id) => (
                             <div
                               key={id}
-                              className="overflow-hidden rounded-xl shadow-md"
+                              className="overflow-hidden shadow-md"
                             >
                               <img
                                 src={mediaById.get(id)?.thumbnail_url ?? ""}
@@ -620,7 +869,8 @@ export function AlbumDesignerTab({
                         {activeSpread.media_asset_ids.slice(0, 4).map((id) => (
                           <div
                             key={id}
-                            className="overflow-hidden rounded-xl shadow-md"
+                            className="overflow-hidden border p-1 shadow-md"
+                            style={{ borderColor: activeTemplate.borderHex, backgroundColor: activeTemplate.cardBgHex }}
                           >
                             <img
                               src={mediaById.get(id)?.thumbnail_url ?? ""}
@@ -632,15 +882,18 @@ export function AlbumDesignerTab({
                       </div>
                     )}
 
-                    {/* Caption Input */}
+                    {/* Editorial Caption Footer */}
                     <input
                       value={activeSpread.caption ?? ""}
                       onChange={(e) =>
                         updateSpread(activeSpreadIdx, { caption: e.target.value })
                       }
-                      placeholder="Add optional spread caption..."
-                      className="mt-4 w-full bg-transparent text-center text-xs focus:outline-none focus:underline"
-                      style={{ color: activeTemplate.mutedTextHex }}
+                      placeholder="Add editorial caption or wedding vow line..."
+                      className="mt-5 w-full bg-transparent text-center text-xs italic tracking-wide focus:outline-none focus:underline"
+                      style={{
+                        color: activeTemplate.mutedTextHex,
+                        fontFamily: SERIF_FONT,
+                      }}
                     />
                   </motion.div>
                 </AnimatePresence>

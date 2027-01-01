@@ -356,6 +356,11 @@ export type AlbumTemplateId =
 
 export type SpreadLayoutType =
   | "full_bleed"
+  | "editorial_arch"
+  | "magazine_overlap"
+  | "triptych_story"
+  | "split_monogram"
+  | "film_strip"
   | "split_2"
   | "feature_3"
   | "grid_4";

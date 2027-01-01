@@ -30,6 +30,7 @@ import {
   MOSAIC_BLUEPRINTS,
   PRO_ART_STYLES,
   applyArtStyleToAlbum,
+  applyEventQuotesToAlbum,
   applyNaturalLanguageCommand,
   classifyEventCategory,
   exportAlbumToPdf,
@@ -188,6 +189,7 @@ export function AlbumDesignerTab({
   const [showBleedGuides, setShowBleedGuides] = useState(false);
   const [showStyleCompare, setShowStyleCompare] = useState(false);
   const [styleApplyScope, setStyleApplyScope] = useState<"all" | "active">("all");
+  const [quoteCycleOffset, setQuoteCycleOffset] = useState(0);
   const [photoMood, setPhotoMood] = useState<PhotoMoodAnalysis | null>(null);
   const [nlPrompt, setNlPrompt] = useState("");
   const [saving, setSaving] = useState(false);
@@ -992,6 +994,27 @@ export function AlbumDesignerTab({
               <Button
                 size="sm"
                 variant="secondary"
+                onClick={() => {
+                  const nextOffset = quoteCycleOffset + 3;
+                  setQuoteCycleOffset(nextOffset);
+                  setAlbum(
+                    applyEventQuotesToAlbum(
+                      album,
+                      event.name,
+                      aiMatch.category,
+                      nextOffset
+                    )
+                  );
+                  setNotice(
+                    `Refreshed simple 2–3 word "${aiMatch.category}" quotes across all ${album.spreads.length} slides!`
+                  );
+                }}
+              >
+                <Sparkles className="h-3.5 w-3.5" /> AI Quotes
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
                 disabled={saving}
                 onClick={() => handleSaveVersion(true)}
               >
@@ -1228,7 +1251,16 @@ export function AlbumDesignerTab({
                         }
                         className="rounded border border-transparent bg-transparent px-1 py-0.5 text-sm font-bold text-slate-900 hover:border-slate-200 focus:border-indigo-400 focus:outline-none"
                       />
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          value={activeSpread.caption ?? ""}
+                          onChange={(e) =>
+                            updateSpread(activeSpreadIdx, { caption: e.target.value })
+                          }
+                          placeholder="2–3 word quote..."
+                          aria-label="Slide short quote"
+                          className="w-40 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs italic text-slate-700 focus:border-indigo-400 focus:outline-none"
+                        />
                         <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600">
                           <input
                             type="checkbox"
@@ -1240,7 +1272,7 @@ export function AlbumDesignerTab({
                             }
                             className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
                           />
-                          Title ribbon
+                          Quote ribbon
                         </label>
                         <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
                           Slide {activeSpreadIdx + 1} / {album.spreads.length}

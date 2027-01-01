@@ -19,6 +19,7 @@ import {
   getDefaultArtStyleForCategory,
   type ProArtStyleSpec,
 } from "./styles";
+import { generateSlideQuote, quoteSeedFromName } from "./quotes";
 import {
   ALBUM_CATEGORIES,
   FULL_ALBUM_TEMPLATES,
@@ -38,11 +39,13 @@ export {
   FULL_ALBUM_TEMPLATES_BY_ID,
   MOSAIC_BLUEPRINTS,
   PRO_ART_STYLES,
+  generateSlideQuote,
   getArtStyleSpec,
   getCategoryStampText,
   getDefaultArtStyleForCategory,
   getMosaicBlueprint,
   getTemplateSpec,
+  quoteSeedFromName,
 };
 export type {
   AlbumCategory,
@@ -746,21 +749,22 @@ export function generateAlbumDraft(params: {
     const bp = pickBestBlueprintForChunk(chunk, aiById, idx, seedOffset);
     // Align chunk photo order to match slot orientation when chunk matches slot count
     const placedIds = chunk.map((c) => c.id);
+    const shortQuote = generateSlideQuote(
+      event.name,
+      tpl.category,
+      idx,
+      quoteSeedFromName(event.name)
+    );
 
     return {
       id: generateId(),
       order: idx,
       title: idx === 0 ? event.name : slideSpec.title,
-      caption:
-        idx === 0
-          ? `${event.event_type} · ${event.venue}`
-          : slideSpec.showCaptionRibbon
-          ? `${tpl.name} · Slide ${String(idx + 1).padStart(2, "0")}`
-          : undefined,
+      caption: shortQuote,
       layout: "mosaic",
       mosaic_id: bp.id,
       art_style: getDefaultArtStyleForCategory(tpl.category),
-      show_caption_ribbon: idx === 0 || idx === chunkSizes.length - 1,
+      show_caption_ribbon: true,
       media_asset_ids: placedIds,
     };
   });
@@ -851,6 +855,28 @@ export function applyArtStyleToAlbum(
     spreads: album.spreads.map((sp, idx) =>
       scope === "all" || idx === activeSpreadIndex ? { ...sp, art_style: artStyle } : sp
     ),
+    updated_at: nowIso(),
+  };
+}
+
+/**
+ * Generates fresh 2–3 word occasion-matched poetic quotes across every slide
+ * in an album (works on both newly generated and older saved drafts!).
+ */
+export function applyEventQuotesToAlbum(
+  album: AlbumProject,
+  eventName: string,
+  category: AlbumCategory,
+  extraOffset = 0
+): AlbumProject {
+  const seed = quoteSeedFromName(eventName) + extraOffset;
+  return {
+    ...album,
+    spreads: album.spreads.map((sp, idx) => ({
+      ...sp,
+      caption: generateSlideQuote(eventName, category, idx, seed),
+      show_caption_ribbon: true,
+    })),
     updated_at: nowIso(),
   };
 }
@@ -1374,10 +1400,15 @@ export async function exportAlbumToPdf(
         }
       }
 
-      // Editorial eyebrow stamp & page number
+      // Editorial eyebrow stamp, poetic 2–3 word quote & page number
+      const pdfQuote =
+        spread.caption ||
+        generateSlideQuote(album.title, tpl.category, sIdx, quoteSeedFromName(album.title));
       doc.setTextColor(isLightBg ? acR : 250, isLightBg ? acG : 240, isLightBg ? acB : 220);
       doc.setFontSize(9);
       doc.text(`${stamp.eyebrow}  ·  ${spread.title}`, sidePad, 0.72);
+      doc.setFontSize(15);
+      doc.text(`“${pdfQuote}”`, pageW / 2, pageH - 0.52, { align: "center" });
       doc.setFontSize(8);
       doc.text(
         `${effectiveArtStyle.name}  ·  ${String(sIdx + 1).padStart(2, "0")} / ${String(totalPages).padStart(2, "0")}`,
@@ -1414,10 +1445,13 @@ export async function exportAlbumToPdf(
     doc.line(pageW / 2, 0.1, pageW / 2, pageH - 0.1);
     doc.setLineDashPattern([], 0);
 
-    // Optional caption ribbon
-    if (spread.show_caption_ribbon && spread.title) {
-      const rw = Math.min(7.5, pageW * 0.42);
-      const rh = 0.56;
+    // Short poetic 2–3 word quote ribbon on flush-grid pages too
+    const ribbonQuote =
+      spread.caption ||
+      generateSlideQuote(album.title, tpl.category, sIdx, quoteSeedFromName(album.title));
+    if (effectiveArtStyle.frameMode === "flush_grid" && ribbonQuote) {
+      const rw = Math.min(6.4, pageW * 0.34);
+      const rh = 0.54;
       const rx = (pageW - rw) / 2;
       const ry = pageH - pad - rh - 0.18;
       doc.setFillColor(bgR, bgG, bgB);
@@ -1427,7 +1461,7 @@ export async function exportAlbumToPdf(
       doc.rect(rx, ry, rw, rh);
       doc.setTextColor(txR, txG, txB);
       doc.setFontSize(12);
-      doc.text(spread.title, pageW / 2, ry + 0.35, { align: "center" });
+      doc.text(ribbonQuote, pageW / 2, ry + 0.34, { align: "center" });
     }
 
     // Subtle page counter bottom-right

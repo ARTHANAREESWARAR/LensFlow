@@ -20,7 +20,9 @@ import type {
 } from "@/lib/domain/types";
 import {
   extractMonogram,
+  generateSlideQuote,
   getMosaicBlueprint,
+  quoteSeedFromName,
   resolveTemplateSpec,
   type AlbumTemplateSpec,
   type DecorationStyle,
@@ -487,6 +489,16 @@ function SpreadSurface({
   const artStyle = getArtStyleSpec(effectiveStyleId);
   const stamp = getCategoryStampText(template.category);
   const monogram = extractMonogram(eventName || spread.title || template.name);
+  // Simple tasteful 2–3 word quote on EVERY slide (uses saved caption or auto-generates!)
+  const slideQuote =
+    spread.caption && spread.caption.trim().split(/\s+/).length <= 5
+      ? spread.caption.trim()
+      : generateSlideQuote(
+          eventName || spread.title || template.name,
+          template.category,
+          spreadIndex,
+          quoteSeedFromName(eventName || template.name)
+        );
 
   // Resolve photo URLs for this spread
   const photoEntries = spread.media_asset_ids.map((id) => {
@@ -551,6 +563,21 @@ function SpreadSurface({
             accentHex={template.accentHex}
             borderHex={template.borderHex}
           />
+        )}
+        {!compact && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-30 flex justify-center">
+            <span
+              className="rounded-sm border px-4 py-0.5 text-xs font-medium tracking-wide shadow-md backdrop-blur-sm"
+              style={{
+                backgroundColor: `${template.bgHex}EB`,
+                borderColor: template.accentHex,
+                color: template.textHex,
+                fontFamily: SERIF_FONT,
+              }}
+            >
+              “{slideQuote}”
+            </span>
+          </div>
         )}
         {!compact && (
           <div
@@ -666,8 +693,8 @@ function SpreadSurface({
                   {eventName || spread.title}
                 </p>
                 {!compact && (
-                  <p className="mt-1 line-clamp-2 text-[9px] opacity-75" style={{ color: inkColor }}>
-                    Slide {String(spreadIndex + 1).padStart(2, "0")} · {template.name}
+                  <p className="mt-1 line-clamp-1 text-xs italic tracking-wide opacity-90" style={{ color: inkColor, fontFamily: SERIF_FONT }}>
+                    &ldquo;{slideQuote}&rdquo;
                   </p>
                 )}
               </div>
@@ -789,8 +816,8 @@ function SpreadSurface({
                 className="h-[64%] w-[86%] rounded-t-full border-[4px] border-white shadow-xl"
               />
               {!compact && (
-                <p className="text-base" style={{ color: template.textHex, fontFamily: SCRIPT_FONT }}>
-                  {spread.title}
+                <p className="text-lg leading-tight" style={{ color: template.textHex, fontFamily: SCRIPT_FONT }}>
+                  {slideQuote}
                 </p>
               )}
             </div>
@@ -908,10 +935,16 @@ function SpreadSurface({
 
             {!compact && (
               <div
-                className="flex items-center justify-between text-[9px] font-semibold uppercase tracking-[0.22em] opacity-80"
+                className="flex items-center justify-between text-[9px] font-semibold uppercase tracking-[0.22em] opacity-85"
                 style={{ color: inkColor }}
               >
                 <span>{artStyle.name}</span>
+                <span
+                  className="text-sm font-normal normal-case tracking-normal opacity-95"
+                  style={{ fontFamily: SCRIPT_FONT }}
+                >
+                  &ldquo;{slideQuote}&rdquo;
+                </span>
                 <span>
                   {String(spreadIndex + 1).padStart(2, "0")} / {String(totalSpreads).padStart(2, "0")}
                 </span>

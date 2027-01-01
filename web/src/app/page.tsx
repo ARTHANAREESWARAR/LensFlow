@@ -121,6 +121,18 @@ export default function HomePage() {
           </div>
         </section>
       </main>
+
+      <footer className="border-t border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-6 py-5 text-xs text-slate-500">
+          <span>© {new Date().getFullYear()} {BRAND.name}. Built for photography studios.</span>
+          <Link
+            href="/admin"
+            className="font-medium text-slate-500 transition-colors hover:text-indigo-600"
+          >
+            Owner Portal
+          </Link>
+        </div>
+      </footer>
     </div>
   );
 }

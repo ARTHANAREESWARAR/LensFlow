@@ -84,6 +84,7 @@ export function EventDetailClient() {
 
   // Upload state
   const [selectedCollectionId, setSelectedCollectionId] = useState<string>("");
+  const [autoPublishToQr, setAutoPublishToQr] = useState(true);
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -196,6 +197,35 @@ export function EventDetailClient() {
           uploaded_by_name: profile.display_name,
         });
 
+        // Auto-publish newly uploaded photos directly to the active Guest QR gallery
+        // so guests scanning the QR always see every saved photo without extra clicks.
+        if (autoPublishToQr && activeQr && can("galleries:publish")) {
+          const colName =
+            event.collections.find((c) => c.id === colId)?.name ?? "Highlights";
+          await repos.gallery
+            .publishItem({
+              id: `${event.id}_${asset.id}`,
+              studio_id: activeStudio.id,
+              event_id: event.id,
+              qr_token: activeQr.token,
+              media_asset_id: asset.id,
+              collection_id: asset.collection_id,
+              collection_name: colName,
+              file_name: asset.file_name,
+              thumbnail_url: downloadUrl,
+              download_url:
+                activeQr.access_policy.allow_downloads && !isInline
+                  ? downloadUrl
+                  : undefined,
+              suggested_scene: "Candid",
+              tags: [colName.toLowerCase(), "event"],
+              quality_score: 80,
+              estimated_faces: 1,
+              published_at: new Date().toISOString(),
+            })
+            .catch((err) => console.warn("Auto-publish skipped:", err));
+        }
+
         await repos.auditLogs.log({
           studio_id: activeStudio.id,
           event_id: event.id,
@@ -243,6 +273,9 @@ export function EventDetailClient() {
     if (!confirm(`Delete "${asset.file_name}"?`)) return;
     try {
       await deleteStoredMedia(asset.storage_path).catch(() => {});
+      await getRepositories().gallery
+        .unpublishItem(event.id, asset.id, activeQr?.token)
+        .catch(() => {});
       await getRepositories().media.delete(
         asset.id,
         activeStudio.id,
@@ -551,6 +584,18 @@ export function EventDetailClient() {
                   ))}
                 </select>
               </div>
+
+              <label className="mt-3 flex items-center gap-2 text-xs text-slate-600">
+                <input
+                  type="checkbox"
+                  checked={autoPublishToQr}
+                  onChange={(e) => setAutoPublishToQr(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
+                />
+                <span>
+                  Auto-publish uploaded photos immediately to the active Guest QR gallery
+                </span>
+              </label>
 
               <label className="mt-4 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-6 py-8 text-center transition-colors hover:border-indigo-400 hover:bg-indigo-50/40">
                 <UploadCloud className="h-8 w-8 text-indigo-500" />

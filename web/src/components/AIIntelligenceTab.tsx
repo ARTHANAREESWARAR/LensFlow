@@ -347,19 +347,16 @@ export function AIIntelligenceTab({
     }
   };
 
-  const handlePublishAllApproved = async () => {
+  const handlePublishAll = async () => {
     if (!activeQr) {
       setError("Generate an active Guest QR code first before publishing.");
       return;
     }
     const candidates = results.filter(
-      (r) =>
-        (r.review_status === "approved" ||
-          (r.review_status === "pending" && r.quality_flags.length === 0)) &&
-        !r.published_to_gallery
+      (r) => r.review_status !== "excluded" && !r.published_to_gallery
     );
     if (candidates.length === 0) {
-      setNotice("No unpublished approved/clean photos to publish.");
+      setNotice("All non-excluded photos are already published live!");
       return;
     }
     setPublishingBatch(true);
@@ -367,7 +364,7 @@ export function AIIntelligenceTab({
       for (const item of candidates) {
         await handleTogglePublish(item);
       }
-      setNotice(`Published ${candidates.length} photo(s) to the guest gallery.`);
+      setNotice(`Published ${candidates.length} photo(s) live to the guest gallery.`);
     } finally {
       setPublishingBatch(false);
     }
@@ -416,6 +413,9 @@ export function AIIntelligenceTab({
   const dupGroups = new Set(
     results.map((r) => r.duplicate_group_id).filter(Boolean)
   ).size;
+  const unpublishedCount = results.filter(
+    (r) => r.review_status !== "excluded" && !r.published_to_gallery
+  ).length;
   const publishedCount = results.filter((r) => r.published_to_gallery).length;
 
   return (
@@ -435,11 +435,15 @@ export function AIIntelligenceTab({
             <Button
               variant="secondary"
               size="sm"
-              disabled={publishingBatch || scanning}
-              onClick={handlePublishAllApproved}
+              disabled={publishingBatch || scanning || unpublishedCount === 0}
+              onClick={handlePublishAll}
             >
               <Eye className="h-3.5 w-3.5" />
-              {publishingBatch ? "Publishing..." : "Publish Approved"}
+              {publishingBatch
+                ? "Publishing..."
+                : unpublishedCount > 0
+                ? `Publish All (${unpublishedCount})`
+                : "All Live"}
             </Button>
           )}
           <Button

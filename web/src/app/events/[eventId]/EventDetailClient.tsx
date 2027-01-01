@@ -180,6 +180,7 @@ export function EventDetailClient() {
           },
         });
         const { storagePath, downloadUrl } = await handle.promise;
+        const isInline = downloadUrl.startsWith("data:");
         const asset = await repos.media.create({
           studio_id: activeStudio.id,
           event_id: event.id,
@@ -188,7 +189,7 @@ export function EventDetailClient() {
           content_type: file.type,
           size_bytes: file.size,
           storage_path: storagePath,
-          download_url: downloadUrl,
+          download_url: isInline ? undefined : downloadUrl,
           thumbnail_url: downloadUrl,
           status: "queued",
           uploaded_by_user_id: profile.id,
@@ -470,7 +471,9 @@ export function EventDetailClient() {
                 <div>
                   <h2 className="text-sm font-semibold text-slate-900">
                     Upload original photos (
-                    {getActiveStorageProvider() === "local"
+                    {getActiveStorageProvider() === "firestore_inline"
+                      ? "free cloud storage · auto-compressed"
+                      : getActiveStorageProvider() === "local"
                       ? "local MVP storage"
                       : "resumable, private Firebase Storage"}
                     )
@@ -499,7 +502,9 @@ export function EventDetailClient() {
                   Click to choose photos to upload
                 </span>
                 <span className="mt-1 text-xs text-slate-500">
-                  {getActiveStorageProvider() === "local"
+                  {getActiveStorageProvider() === "firestore_inline"
+                    ? "Select multiple photos — auto-compressed & stored live in Cloud Firestore (switch to Firebase Storage/R2 anytime)"
+                    : getActiveStorageProvider() === "local"
                     ? "Select multiple files — saved locally in web/.local-storage (switch to Firebase/Cloud Storage anytime)"
                     : "Select multiple files — uploads run directly to private Firebase Storage"}
                 </span>

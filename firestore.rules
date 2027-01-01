@@ -376,6 +376,22 @@ service cloud.firestore {
       return !(field in data) || isValidUrl(data[field]);
     }
 
+    // Allows standard http(s) URLs or strict raster base64 data URIs
+    // (blocks SVG/HTML/JS data URIs and bounds size under Firestore's 1 MiB limit).
+    function isValidMediaImageUrl(val) {
+      return isValidUrl(val)
+        || (
+          val is string
+          && val.size() >= 30
+          && val.size() <= 900000
+          && val.matches("^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$")
+        );
+    }
+
+    function isOptionalMediaImageUrl(data, field) {
+      return !(field in data) || isValidMediaImageUrl(data[field]);
+    }
+
     function isValidHexColor(val) {
       return val is string
         && val.matches("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$");
@@ -1016,8 +1032,8 @@ service cloud.firestore {
         && (!('checksum_sha256' in data)
             || (data.checksum_sha256 is string && data.checksum_sha256.matches("^[a-fA-F0-9]{64}$")))
         && isScopedMediaPath(data.studio_id, data.event_id, data.storage_path)
-        && isOptionalUrl(data, 'download_url')
-        && isOptionalUrl(data, 'thumbnail_url')
+        && isOptionalMediaImageUrl(data, 'download_url')
+        && isOptionalMediaImageUrl(data, 'thumbnail_url')
         && data.status in validMediaStatuses()
         && isOptionalString(data, 'processing_error', 0, 1000)
         && isOptionalId(data, 'ai_job_id')
@@ -1224,8 +1240,8 @@ service cloud.firestore {
         && isValidId(data.collection_id)
         && isValidString(data.collection_name, 1, 120)
         && isValidString(data.file_name, 1, 255)
-        && isValidUrl(data.thumbnail_url)
-        && isOptionalUrl(data, 'download_url')
+        && isValidMediaImageUrl(data.thumbnail_url)
+        && isOptionalMediaImageUrl(data, 'download_url')
         && data.suggested_scene in validSceneCategories()
         && data.tags is list && data.tags.size() <= 20
         && isValidIntInRange(data.quality_score, 0, 100)

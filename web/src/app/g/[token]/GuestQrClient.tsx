@@ -539,9 +539,9 @@ export function GuestQrClient() {
                           </p>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
-                          {preview.access_policy.allow_downloads && item.download_url && (
+                          {preview.access_policy.allow_downloads && (item.download_url || item.thumbnail_url) && (
                             <a
-                              href={item.download_url}
+                              href={item.download_url || item.thumbnail_url}
                               download={item.file_name}
                               className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-indigo-600"
                               title="Download photo"

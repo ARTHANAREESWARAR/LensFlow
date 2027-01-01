@@ -234,6 +234,7 @@ export function AIIntelligenceTab({
           setError("This media item does not have a valid image URL yet.");
           return;
         }
+        const isInline = thumbUrl.startsWith("data:");
         await repos.gallery.publishItem({
           id: `${event.id}_${asset.id}`,
           studio_id: activeStudio.id,
@@ -245,9 +246,10 @@ export function AIIntelligenceTab({
             collectionNameById.get(asset.collection_id) ?? "Highlights",
           file_name: asset.file_name,
           thumbnail_url: thumbUrl,
-          download_url: activeQr.access_policy.allow_downloads
-            ? asset.download_url || thumbUrl
-            : undefined,
+          download_url:
+            activeQr.access_policy.allow_downloads && !isInline
+              ? asset.download_url || thumbUrl
+              : undefined,
           suggested_scene: item.suggested_scene,
           tags: item.tags,
           quality_score: item.quality_score,
@@ -410,7 +412,7 @@ export function AIIntelligenceTab({
       </Card>
 
       {error && (
-        <div className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700 ring-1 ring-rose-200">
+        <div className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700 ring-1 ring-rose-200 break-words [overflow-wrap:anywhere]">
           {error}
         </div>
       )}

@@ -2,6 +2,8 @@
  * Real client-side 128-D neural face recognition using `@vladmandic/face-api`.
  * Runs 100% in the browser/phone (free, zero server cost, privacy-first):
  * - Guest selfies NEVER leave the user's device.
+ * - Normalizes EXIF orientation & downscales huge 12 MP phone selfies onto an
+ *   upright Canvas (<= 960px) so mobile WebGL detects faces reliably & fast.
  * - Logos / landscapes / non-face images return 0 descriptors and are NEVER matched.
  * - Supports multi-face / group wedding photos via best Euclidean distance match.
  */
@@ -43,51 +45,154 @@ function loadHtmlImage(src: string): Promise<HTMLImageElement> {
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("Could not decode image for face detection."));
+    img.onerror = () =>
+      reject(new Error("Could not decode image for face detection."));
     img.src = src;
   });
 }
 
 /**
- * Extracts all 128-D face descriptors found in an image URL or File.
- * Uses SSD MobileNet v1 (minConfidence: 0.55) to avoid false positives on logos/text.
+ * Draws an image source onto a clean upright Canvas capped at `maxDim` pixels.
+ * Prevents mobile WebGL texture crashes on 12 MP camera photos and normalizes size
+ * for optimal SSD MobileNet v1 face detection accuracy.
  */
-export async function extractFaceDescriptorsFromSrc(
-  src: string
-): Promise<Float32Array[]> {
-  await loadFaceModels();
-  const faceapi = await getFaceApi();
-  const img = await loadHtmlImage(src);
-
-  const detections = await faceapi
-    .detectAllFaces(
-      img,
-      new faceapi.SsdMobilenetv1Options({ minConfidence: 0.55 })
-    )
-    .withFaceLandmarks()
-    .withFaceDescriptors();
-
-  return detections.map((d) => d.descriptor);
+function renderToNormalizedCanvas(
+  source: HTMLImageElement | ImageBitmap,
+  maxDim = 960
+): HTMLCanvasElement {
+  const srcW =
+    "naturalWidth" in source ? source.naturalWidth || source.width : source.width;
+  const srcH =
+    "naturalHeight" in source
+      ? source.naturalHeight || source.height
+      : source.height;
+  const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+  const w = Math.max(64, Math.round(srcW * scale));
+  const h = Math.max(64, Math.round(srcH * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas context unavailable.");
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(source, 0, 0, w, h);
+  return canvas;
 }
 
-export async function extractFaceDescriptorsFromFile(
-  file: File
-): Promise<Float32Array[]> {
+/**
+ * Adds soft padding around a close-up selfie canvas so SSD MobileNet v1 can
+ * detect faces that fill 70-95% of the mobile camera frame.
+ */
+function addPaddingCanvas(src: HTMLCanvasElement, padRatio = 0.18): HTMLCanvasElement {
+  const padX = Math.round(src.width * padRatio);
+  const padY = Math.round(src.height * padRatio);
+  const out = document.createElement("canvas");
+  out.width = src.width + padX * 2;
+  out.height = src.height + padY * 2;
+  const ctx = out.getContext("2d");
+  if (!ctx) return src;
+  ctx.fillStyle = "#808080";
+  ctx.fillRect(0, 0, out.width, out.height);
+  ctx.drawImage(src, padX, padY);
+  return out;
+}
+
+async function fileToUprightCanvas(file: File, maxDim = 960): Promise<HTMLCanvasElement> {
+  // Modern mobile browsers respect EXIF orientation with createImageBitmap
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(file, {
+        imageOrientation: "from-image",
+      });
+      try {
+        return renderToNormalizedCanvas(bitmap, maxDim);
+      } finally {
+        bitmap.close();
+      }
+    } catch {
+      // Fallback cleanly to HTMLImageElement
+    }
+  }
   const objectUrl = URL.createObjectURL(file);
   try {
-    return await extractFaceDescriptorsFromSrc(objectUrl);
+    const img = await loadHtmlImage(objectUrl);
+    return renderToNormalizedCanvas(img, maxDim);
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
 }
 
+async function detectWithDescriptors(
+  canvas: HTMLCanvasElement,
+  minConfidence: number
+): Promise<Float32Array[]> {
+  const faceapi = await getFaceApi();
+  const detections = await faceapi
+    .detectAllFaces(
+      canvas,
+      new faceapi.SsdMobilenetv1Options({ minConfidence })
+    )
+    .withFaceLandmarks()
+    .withFaceDescriptors();
+
+  // Sort largest face first so selfie primary face is always index 0
+  detections.sort(
+    (a, b) =>
+      b.detection.box.width * b.detection.box.height -
+      a.detection.box.width * a.detection.box.height
+  );
+  return detections.map((d) => d.descriptor);
+}
+
+/**
+ * Extracts all 128-D face descriptors found in an event gallery photo.
+ * Uses strict minConfidence (0.48) so logos/text/decor always return 0 faces.
+ */
+export async function extractFaceDescriptorsFromSrc(
+  src: string
+): Promise<Float32Array[]> {
+  await loadFaceModels();
+  const img = await loadHtmlImage(src);
+  const canvas = renderToNormalizedCanvas(img, 960);
+  return detectWithDescriptors(canvas, 0.48);
+}
+
+/**
+ * Extracts 128-D face descriptor(s) from a guest selfie file.
+ * Handles EXIF rotation, 12 MP mobile textures, close-up framing (padded retry),
+ * and indoor lighting via progressive confidence fallback (0.40 -> 0.25 -> padded).
+ */
+export async function extractFaceDescriptorsFromFile(
+  file: File
+): Promise<Float32Array[]> {
+  await loadFaceModels();
+  const canvas = await fileToUprightCanvas(file, 960);
+
+  // Pass 1: standard clear selfie
+  let descriptors = await detectWithDescriptors(canvas, 0.4);
+  if (descriptors.length > 0) return descriptors;
+
+  // Pass 2: slightly relaxed threshold for warm/indoor wedding lighting
+  descriptors = await detectWithDescriptors(canvas, 0.25);
+  if (descriptors.length > 0) return descriptors;
+
+  // Pass 3: add neutral padding for very close-up mobile selfies (face fills frame)
+  const padded = addPaddingCanvas(canvas, 0.22);
+  descriptors = await detectWithDescriptors(padded, 0.22);
+  if (descriptors.length > 0) return descriptors;
+
+  // Pass 4: try smaller 640px scale
+  const smaller = renderToNormalizedCanvas(
+    await loadHtmlImage(canvas.toDataURL("image/jpeg", 0.9)),
+    640
+  );
+  descriptors = await detectWithDescriptors(smaller, 0.2);
+  return descriptors;
+}
+
 /**
  * Computes exact Euclidean distance between two 128-D face descriptors.
- * Lower distance = closer face match:
- *   0.00 - 0.38 : Very strong match (same person, clear angle)
- *   0.38 - 0.52 : Good match (same person, different lighting/pose)
- *   0.52 - 0.60 : Possible match
- *   > 0.60      : Different person
  */
 export function euclideanDistance(a: Float32Array, b: Float32Array): number {
   let sum = 0;

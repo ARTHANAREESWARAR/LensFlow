@@ -283,16 +283,42 @@ export function AlbumDesignerTab({
 
   const addEmptySpread = () => {
     if (!album) return;
+    const usedIds = new Set(album.spreads.flatMap((s) => s.media_asset_ids));
+    const firstUnused = media.find((m) => !usedIds.has(m.id));
     const nextSpread = {
       id: generateId(),
       order: album.spreads.length,
       title: `Spread ${album.spreads.length + 1}`,
-      layout: "split_2" as SpreadLayoutType,
-      media_asset_ids: media[0] ? [media[0].id] : [],
+      layout: firstUnused ? ("full_bleed" as SpreadLayoutType) : ("split_2" as SpreadLayoutType),
+      media_asset_ids: firstUnused ? [firstUnused.id] : [],
     };
     const next = [...album.spreads, nextSpread];
     setAlbum({ ...album, spreads: next });
     setActiveSpreadIdx(next.length - 1);
+    setNotice(
+      firstUnused
+        ? `Added Spread ${next.length} with unused photo "${firstUnused.file_name}".`
+        : `Added empty Spread ${next.length} — all event photos are already placed.`
+    );
+  };
+
+  const handleAutoFixDuplicates = () => {
+    if (!album) return;
+    const seen = new Set<string>();
+    const cleaned = album.spreads
+      .map((sp) => {
+        const unique = sp.media_asset_ids.filter((id) => {
+          if (seen.has(id)) return false;
+          seen.add(id);
+          return true;
+        });
+        return { ...sp, media_asset_ids: unique };
+      })
+      .filter((sp) => sp.media_asset_ids.length > 0);
+    cleaned.forEach((s, i) => (s.order = i));
+    setAlbum({ ...album, spreads: cleaned });
+    setActiveSpreadIdx(Math.max(0, Math.min(activeSpreadIdx, cleaned.length - 1)));
+    setNotice("Removed duplicate photo placements and empty spreads cleanly!");
   };
 
   const removeSpread = (idx: number) => {
@@ -815,6 +841,16 @@ export function AlbumDesignerTab({
                       {iss.message}
                     </div>
                   ))
+                )}
+                {issues.some((i) => i.code === "duplicate_photo" || i.code === "empty_spread") && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="mt-2 w-full"
+                    onClick={handleAutoFixDuplicates}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" /> Auto-remove duplicates
+                  </Button>
                 )}
               </div>
             </Card>

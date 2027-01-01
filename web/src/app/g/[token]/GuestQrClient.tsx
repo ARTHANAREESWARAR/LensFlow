@@ -22,7 +22,7 @@ import JSZip from "jszip";
 import { BRAND } from "@/config/brand";
 import { getRepositories } from "@/lib/repositories";
 import {
-  extractFaceDescriptorsFromFile,
+  extractFaceDescriptorsFromFileWithDebug,
   extractFaceDescriptorsFromSrc,
   loadFaceModels,
   matchSelfieAgainstPhotoDescriptors,
@@ -208,13 +208,14 @@ export function GuestQrClient() {
       await loadFaceModels();
 
       setMatchingStatus("Detecting your face in selfie...");
-      const selfieDescriptors = await extractFaceDescriptorsFromFile(file);
+      const { descriptors: selfieDescriptors, debugInfo } =
+        await extractFaceDescriptorsFromFileWithDebug(file);
       if (selfieDescriptors.length === 0) {
         setFaceMatches({});
         setSelfieSelected(null);
         setMatchingMode("all");
         setError(
-          "No clear face detected in your selfie. Please take a well-lit, front-facing selfie and try again."
+          `No clear face detected in your selfie. Please try a well-lit, front-facing selfie (${debugInfo}).`
         );
         return;
       }

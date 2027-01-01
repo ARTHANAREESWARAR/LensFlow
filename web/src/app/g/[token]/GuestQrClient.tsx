@@ -48,6 +48,7 @@ export function GuestQrClient() {
   const [preview, setPreview] = useState<EventPublicPreview | null>(null);
   const [galleryItems, setGalleryItems] = useState<PublishedGalleryItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [galleryLoading, setGalleryLoading] = useState(false);
   const [view, setView] = useState<GuestView>("entry");
 
   // Consent & matching state
@@ -100,6 +101,7 @@ export function GuestQrClient() {
         const data = await repos.eventQrs.getPublicPreviewByToken(token);
         if (!cancelled) setPreview(data);
         if (data && data.is_active && !data.is_expired) {
+          setGalleryLoading(true);
           try {
             const items = await repos.gallery.listPublishedByQrToken(
               data.studio_id,
@@ -116,6 +118,8 @@ export function GuestQrClient() {
                   : "Could not load published photos."
               );
             }
+          } finally {
+            if (!cancelled) setGalleryLoading(false);
           }
         }
       } catch (err) {
@@ -500,7 +504,14 @@ export function GuestQrClient() {
             </div>
 
             {/* Gallery Grid */}
-            {filteredItems.length === 0 ? (
+            {galleryLoading ? (
+              <Card className="p-10 text-center">
+                <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-slate-200 border-t-indigo-600" />
+                <p className="mt-3 text-xs text-slate-500">
+                  Loading published photos...
+                </p>
+              </Card>
+            ) : filteredItems.length === 0 ? (
               <Card className="p-10 text-center">
                 <FolderOpen className="mx-auto h-8 w-8 text-slate-300" />
                 <p className="mt-3 text-sm font-semibold text-slate-900">
@@ -513,6 +524,16 @@ export function GuestQrClient() {
                     ? "The studio photographer will publish approved photos here soon."
                     : "Try lowering the confidence threshold or clearing your search."}
                 </p>
+                {galleryItems.length === 0 && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="mt-4"
+                    onClick={() => window.location.reload()}
+                  >
+                    Refresh gallery
+                  </Button>
+                )}
               </Card>
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

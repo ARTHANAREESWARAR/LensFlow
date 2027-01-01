@@ -1,5 +1,6 @@
 import type {
   AIResult,
+  AlbumArtStyle,
   AlbumProject,
   AlbumQualityIssue,
   AlbumSize,
@@ -11,6 +12,13 @@ import type {
   SpreadLayoutType,
 } from "@/lib/domain/types";
 import { generateId, nowIso } from "@/lib/utils";
+import {
+  PRO_ART_STYLES,
+  getArtStyleSpec,
+  getCategoryStampText,
+  getDefaultArtStyleForCategory,
+  type ProArtStyleSpec,
+} from "./styles";
 import {
   ALBUM_CATEGORIES,
   FULL_ALBUM_TEMPLATES,
@@ -29,10 +37,20 @@ export {
   FULL_ALBUM_TEMPLATES,
   FULL_ALBUM_TEMPLATES_BY_ID,
   MOSAIC_BLUEPRINTS,
+  PRO_ART_STYLES,
+  getArtStyleSpec,
+  getCategoryStampText,
+  getDefaultArtStyleForCategory,
   getMosaicBlueprint,
   getTemplateSpec,
 };
-export type { AlbumCategory, AlbumTemplateSpec, DecorationStyle, MosaicSlot };
+export type {
+  AlbumCategory,
+  AlbumTemplateSpec,
+  DecorationStyle,
+  MosaicSlot,
+  ProArtStyleSpec,
+};
 
 /**
  * Legacy ID aliases so any albums saved with Stage 4 v1 template IDs still load
@@ -741,6 +759,7 @@ export function generateAlbumDraft(params: {
           : undefined,
       layout: "mosaic",
       mosaic_id: bp.id,
+      art_style: getDefaultArtStyleForCategory(tpl.category),
       show_caption_ribbon: idx === 0 || idx === chunkSizes.length - 1,
       media_asset_ids: placedIds,
     };
@@ -805,6 +824,7 @@ export function switchAlbumTemplate(
       title: i === 0 ? existing.title : slideSpec.title,
       layout: "mosaic",
       mosaic_id: bp.id,
+      art_style: existing.art_style ?? getDefaultArtStyleForCategory(tpl.category),
     };
   });
 
@@ -812,6 +832,25 @@ export function switchAlbumTemplate(
     ...album,
     template_id: tpl.id,
     spreads,
+    updated_at: nowIso(),
+  };
+}
+
+/**
+ * Applies one of the 8 Pro Photoshop-grade background styles across the whole
+ * album or a single active spread.
+ */
+export function applyArtStyleToAlbum(
+  album: AlbumProject,
+  artStyle: AlbumArtStyle,
+  scope: "all" | "active" = "all",
+  activeSpreadIndex = 0
+): AlbumProject {
+  return {
+    ...album,
+    spreads: album.spreads.map((sp, idx) =>
+      scope === "all" || idx === activeSpreadIndex ? { ...sp, art_style: artStyle } : sp
+    ),
     updated_at: nowIso(),
   };
 }
@@ -1221,23 +1260,152 @@ export async function exportAlbumToPdf(
     const unitH = innerH / 6;
 
     const bp = getMosaicBlueprint(spread.mosaic_id);
-    for (let i = 0; i < bp.slots.length; i++) {
-      const slot = bp.slots[i];
-      const assetId = spread.media_asset_ids[i % Math.max(1, spread.media_asset_ids.length)];
-      const sx = innerX + (slot.col - 1) * unitW + gutter / 2;
-      const sy = innerY + (slot.row - 1) * unitH + gutter / 2;
-      const sw = slot.colSpan * unitW - gutter;
-      const sh = slot.rowSpan * unitH - gutter;
+    const effectiveArtStyle = getArtStyleSpec(
+      spread.art_style ?? getDefaultArtStyleForCategory(tpl.category)
+    );
 
-      const img = assetId ? imgCache.get(assetId) : null;
-      if (img) {
-        const dataUrl = renderCoverCropDataUrl(img, sw, sh, slot.circle);
-        if (dataUrl) {
-          doc.addImage(dataUrl, "JPEG", sx, sy, sw, sh, undefined, "FAST");
+    if (effectiveArtStyle.frameMode !== "flush_grid") {
+      // Paint Photoshop-grade blurred bokeh backdrop + atmospheric tint + double-exposure ghost!
+      const bgId = spread.media_asset_ids[0];
+      const bgImg = bgId ? imgCache.get(bgId) : null;
+      const isLightBg =
+        effectiveArtStyle.id === "ps_watercolor_brush" ||
+        effectiveArtStyle.id === "ps_pastel_storybook";
+      const stamp = getCategoryStampText(tpl.category);
+
+      const bgCanvas = document.createElement("canvas");
+      bgCanvas.width = 1200;
+      bgCanvas.height = Math.max(400, Math.round(1200 * (pageH / pageW)));
+      const bctx = bgCanvas.getContext("2d");
+      if (bctx) {
+        bctx.fillStyle = isLightBg ? "#F7F3EC" : "#120F0E";
+        bctx.fillRect(0, 0, bgCanvas.width, bgCanvas.height);
+
+        if (bgImg) {
+          bctx.save();
+          bctx.filter = "blur(18px) saturate(1.18)";
+          bctx.globalAlpha = effectiveArtStyle.bgPhotoOpacity;
+          const r = Math.max(
+            bgCanvas.width / (bgImg.naturalWidth || 1),
+            bgCanvas.height / (bgImg.naturalHeight || 1)
+          ) * 1.12;
+          const dw = (bgImg.naturalWidth || 1) * r;
+          const dh = (bgImg.naturalHeight || 1) * r;
+          bctx.drawImage(
+            bgImg,
+            (bgCanvas.width - dw) / 2,
+            (bgCanvas.height - dh) / 2,
+            dw,
+            dh
+          );
+          bctx.restore();
         }
-      } else {
-        doc.setFillColor(235, 232, 226);
-        doc.rect(sx, sy, sw, sh, "F");
+
+        // Atmospheric warm/cool wash
+        const grad = bctx.createLinearGradient(0, 0, bgCanvas.width, bgCanvas.height);
+        if (isLightBg) {
+          grad.addColorStop(0, "rgba(255,248,242,0.82)");
+          grad.addColorStop(0.5, "rgba(245,236,226,0.58)");
+          grad.addColorStop(1, "rgba(255,248,242,0.85)");
+        } else if (effectiveArtStyle.id === "ps_stadium_spotlight") {
+          grad.addColorStop(0, "rgba(12,24,42,0.72)");
+          grad.addColorStop(0.5, "rgba(16,44,68,0.44)");
+          grad.addColorStop(1, "rgba(6,10,18,0.86)");
+        } else {
+          grad.addColorStop(0, "rgba(42,26,16,0.68)");
+          grad.addColorStop(0.5, "rgba(96,62,32,0.34)");
+          grad.addColorStop(1, "rgba(24,16,12,0.76)");
+        }
+        bctx.fillStyle = grad;
+        bctx.fillRect(0, 0, bgCanvas.width, bgCanvas.height);
+
+        // Painted torn-paper side edges
+        if (effectiveArtStyle.hasBrushEdges) {
+          bctx.fillStyle = "rgba(246,242,235,0.94)";
+          bctx.fillRect(0, 0, 26, bgCanvas.height);
+          bctx.fillRect(bgCanvas.width - 26, 0, 26, bgCanvas.height);
+        }
+
+        doc.addImage(
+          bgCanvas.toDataURL("image/jpeg", 0.85),
+          "JPEG",
+          0,
+          0,
+          pageW,
+          pageH,
+          undefined,
+          "FAST"
+        );
+      }
+
+      // Draw crisp white-bordered foreground framed photos with breathing room
+      const count = Math.min(5, Math.max(1, spread.media_asset_ids.length));
+      const frameGap = 0.42;
+      const sidePad = 1.0;
+      const usableW = pageW - sidePad * 2 - frameGap * (count - 1);
+      const cellW = usableW / count;
+      const baseH = pageH * 0.66;
+
+      for (let i = 0; i < count; i++) {
+        const assetId = spread.media_asset_ids[i];
+        const img = assetId ? imgCache.get(assetId) : null;
+        const isCenter = i === Math.floor(count / 2);
+        const h = isCenter ? baseH * 1.12 : baseH * 0.96;
+        const x = sidePad + i * (cellW + frameGap);
+        const y = (pageH - h) / 2;
+
+        // Soft drop shadow plate
+        doc.setFillColor(0, 0, 0);
+        doc.saveGraphicsState?.();
+        doc.rect(x + 0.08, y + 0.08, cellW, h, "F");
+        doc.restoreGraphicsState?.();
+
+        // White or gold mat border
+        if (effectiveArtStyle.id === "ps_gold_editorial") {
+          doc.setFillColor(bdR, bdG, bdB);
+        } else {
+          doc.setFillColor(255, 255, 255);
+        }
+        doc.rect(x - 0.1, y - 0.1, cellW + 0.2, h + 0.2, "F");
+
+        if (img) {
+          const dataUrl = renderCoverCropDataUrl(img, cellW, h);
+          if (dataUrl) {
+            doc.addImage(dataUrl, "JPEG", x, y, cellW, h, undefined, "FAST");
+          }
+        }
+      }
+
+      // Editorial eyebrow stamp & page number
+      doc.setTextColor(isLightBg ? acR : 250, isLightBg ? acG : 240, isLightBg ? acB : 220);
+      doc.setFontSize(9);
+      doc.text(`${stamp.eyebrow}  ·  ${spread.title}`, sidePad, 0.72);
+      doc.setFontSize(8);
+      doc.text(
+        `${effectiveArtStyle.name}  ·  ${String(sIdx + 1).padStart(2, "0")} / ${String(totalPages).padStart(2, "0")}`,
+        pageW - sidePad,
+        pageH - 0.45,
+        { align: "right" }
+      );
+    } else {
+      for (let i = 0; i < bp.slots.length; i++) {
+        const slot = bp.slots[i];
+        const assetId = spread.media_asset_ids[i % Math.max(1, spread.media_asset_ids.length)];
+        const sx = innerX + (slot.col - 1) * unitW + gutter / 2;
+        const sy = innerY + (slot.row - 1) * unitH + gutter / 2;
+        const sw = slot.colSpan * unitW - gutter;
+        const sh = slot.rowSpan * unitH - gutter;
+
+        const img = assetId ? imgCache.get(assetId) : null;
+        if (img) {
+          const dataUrl = renderCoverCropDataUrl(img, sw, sh, slot.circle);
+          if (dataUrl) {
+            doc.addImage(dataUrl, "JPEG", sx, sy, sw, sh, undefined, "FAST");
+          }
+        } else {
+          doc.setFillColor(235, 232, 226);
+          doc.rect(sx, sy, sw, sh, "F");
+        }
       }
     }
 

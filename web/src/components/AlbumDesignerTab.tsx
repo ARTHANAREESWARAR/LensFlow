@@ -11,6 +11,7 @@ import {
   ChevronUp,
   Download,
   History,
+  Layers,
   LayoutGrid,
   Plus,
   Save,
@@ -18,6 +19,7 @@ import {
   Sparkles,
   Trash2,
   Wand2,
+  X,
 } from "lucide-react";
 import { Button, Card, Input } from "@/components/ui/primitives";
 import { useAuth } from "@/lib/auth/AuthContext";
@@ -25,10 +27,13 @@ import { getRepositories } from "@/lib/repositories";
 import {
   ALBUM_SIZE_SPECS,
   MOSAIC_BLUEPRINTS,
+  PRO_ART_STYLES,
+  applyArtStyleToAlbum,
   applyNaturalLanguageCommand,
   classifyEventCategory,
   exportAlbumToPdf,
   generateAlbumDraft,
+  getDefaultArtStyleForCategory,
   getMosaicBlueprint,
   previewAlbumPlan,
   resolveTemplateSpec,
@@ -43,6 +48,7 @@ import {
 } from "@/components/FlipBookAlbumViewer";
 import type {
   AIResult,
+  AlbumArtStyle,
   AlbumProject,
   AlbumSize,
   AlbumStatus,
@@ -174,6 +180,8 @@ export function AlbumDesignerTab({
   }, [album, bookViewIndex]);
 
   const [showBleedGuides, setShowBleedGuides] = useState(false);
+  const [showStyleCompare, setShowStyleCompare] = useState(false);
+  const [styleApplyScope, setStyleApplyScope] = useState<"all" | "active">("all");
   const [nlPrompt, setNlPrompt] = useState("");
   const [saving, setSaving] = useState(false);
   const [exportProgress, setExportProgress] = useState<string | null>(null);
@@ -627,7 +635,7 @@ export function AlbumDesignerTab({
               className="rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-xs font-medium text-white focus:outline-none"
             >
               <option value="auto" className="bg-slate-900 text-white">
-                AI Auto ({planPreview.slideCount} slides · 0 repeats)
+                AI Auto ({planPreview.slideCount} {planPreview.slideCount === 1 ? "slide" : "slides"} · 0 repeats)
               </option>
               <option value="compact" className="bg-slate-900 text-white">
                 Compact (denser spreads)
@@ -956,6 +964,164 @@ export function AlbumDesignerTab({
               </Button>
             </div>
           </Card>
+
+          {/* Pro Photoshop-Grade Background Style Bar + Compare All 8 Styles */}
+          <Card className="border-slate-200 bg-gradient-to-r from-slate-950 via-[#1a1525] to-slate-900 p-3.5 text-white shadow-md">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                  <Layers className="h-3.5 w-3.5" /> Pro Style:
+                </span>
+                {PRO_ART_STYLES.map((st) => {
+                  const currentStyleId =
+                    activeSpread?.art_style ??
+                    getDefaultArtStyleForCategory(activeTemplate.category);
+                  const active = currentStyleId === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => {
+                        setAlbum(
+                          applyArtStyleToAlbum(
+                            album,
+                            st.id,
+                            styleApplyScope,
+                            activeSpreadIdx
+                          )
+                        );
+                        setNotice(
+                          `Applied "${st.name}" (${st.badge}) to ${
+                            styleApplyScope === "all"
+                              ? `all ${album.spreads.length} slides`
+                              : `Slide ${activeSpreadIdx + 1}`
+                          }.`
+                        );
+                      }}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                        active
+                          ? "bg-amber-400 text-slate-950 shadow"
+                          : "bg-white/10 text-slate-200 hover:bg-white/20"
+                      }`}
+                    >
+                      {st.shortName}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <select
+                  value={styleApplyScope}
+                  onChange={(e) =>
+                    setStyleApplyScope(e.target.value as "all" | "active")
+                  }
+                  aria-label="Style apply scope"
+                  className="rounded-lg border border-white/20 bg-white/10 px-2 py-1 text-[11px] font-medium text-white focus:outline-none"
+                >
+                  <option value="all" className="bg-slate-900">Apply to all slides</option>
+                  <option value="active" className="bg-slate-900">Active slide only</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setShowStyleCompare(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-rose-500 px-3 py-1.5 text-xs font-bold text-white shadow hover:opacity-95"
+                >
+                  <Sparkles className="h-3.5 w-3.5" /> Compare All 8 Styles
+                </button>
+              </div>
+            </div>
+          </Card>
+
+          {/* Side-by-Side Pro Style Comparison Modal (Uses Photographer's Actual Photos!) */}
+          {showStyleCompare && (activeSpread ?? album.spreads[0]) && (
+            <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+              <div className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0e0c14] text-white shadow-2xl">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-6 py-4">
+                  <div>
+                    <h3 className="text-base font-bold">
+                      Compare Pro Photoshop-Grade Background Styles
+                    </h3>
+                    <p className="mt-0.5 text-xs text-slate-300">
+                      Preview your real photos across blurred bokeh backdrops, watercolor torn edges, double exposure, spotlight glow &amp; classic flush grids. Click any card to apply instantly.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowStyleCompare(false)}
+                    className="rounded-lg bg-white/10 p-2 text-slate-300 hover:bg-white/20 hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="grid gap-4 overflow-y-auto p-6 sm:grid-cols-2">
+                  {PRO_ART_STYLES.map((st) => {
+                    const previewSpread = activeSpread ?? album.spreads[0];
+                    const isCurrent =
+                      (previewSpread.art_style ??
+                        getDefaultArtStyleForCategory(activeTemplate.category)) ===
+                      st.id;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => {
+                          setAlbum(
+                            applyArtStyleToAlbum(
+                              album,
+                              st.id as AlbumArtStyle,
+                              styleApplyScope,
+                              activeSpreadIdx
+                            )
+                          );
+                          setShowStyleCompare(false);
+                          setNotice(
+                            `Switched to "${st.name}" across ${
+                              styleApplyScope === "all"
+                                ? `all ${album.spreads.length} slides`
+                                : `Slide ${activeSpreadIdx + 1}`
+                            }!`
+                          );
+                        }}
+                        className={`group overflow-hidden rounded-xl border p-2.5 text-left transition ${
+                          isCurrent
+                            ? "border-amber-400 bg-white/10 ring-2 ring-amber-400/40"
+                            : "border-white/10 bg-white/[0.04] hover:border-amber-300/70 hover:bg-white/10"
+                        }`}
+                      >
+                        <div className="aspect-[2/1] w-full overflow-hidden rounded-lg shadow-lg">
+                          <SpreadSurface
+                            spread={previewSpread}
+                            spreadIndex={activeSpreadIdx}
+                            totalSpreads={album.spreads.length}
+                            template={activeTemplate}
+                            mediaById={mediaById}
+                            eventName={event.name}
+                            overrideArtStyle={st.id}
+                            compact
+                          />
+                        </div>
+                        <div className="mt-2.5 flex items-center justify-between gap-2 px-1">
+                          <div>
+                            <p className="text-xs font-bold text-white">
+                              {st.name}
+                            </p>
+                            <p className="mt-0.5 line-clamp-1 text-[10px] text-slate-400">
+                              {st.description}
+                            </p>
+                          </div>
+                          <span className="shrink-0 rounded-full bg-amber-500/20 px-2 py-0.5 text-[9px] font-semibold text-amber-300">
+                            {isCurrent ? "Active" : st.badge}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Main Workspace */}
           {viewMode === "flipbook" ? (

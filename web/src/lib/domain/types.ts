@@ -364,6 +364,16 @@ export type SpreadLayoutType =
 
 export type AlbumStatus = "draft" | "review" | "approved" | "print_ready";
 
+export type AlbumArtStyle =
+  | "ps_bokeh_blend"
+  | "ps_watercolor_brush"
+  | "ps_double_exposure"
+  | "ps_gold_editorial"
+  | "ps_film_collage"
+  | "ps_stadium_spotlight"
+  | "ps_pastel_storybook"
+  | "clean_karizma";
+
 export interface AlbumSpread {
   id: string;
   order: number;
@@ -371,6 +381,7 @@ export interface AlbumSpread {
   caption?: string;
   layout: SpreadLayoutType;
   mosaic_id?: string;
+  art_style?: AlbumArtStyle;
   show_caption_ribbon?: boolean;
   media_asset_ids: string[];
   background_hex?: string;

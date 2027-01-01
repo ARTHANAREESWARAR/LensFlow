@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   BookOpen,
   ChevronLeft,
@@ -1322,57 +1323,60 @@ export function FlipBookAlbumViewer({
         </button>
       </div>
 
-      {/* Swap Photo Quick Picker Modal */}
-      {swapTarget && onSwapSlot && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="max-h-[85vh] w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
-              <div>
-                <h4 className="text-sm font-bold text-slate-900">
-                  Swap Photo — Slide {swapTarget.spreadIndex + 1}, Slot {swapTarget.slotIndex + 1}
-                </h4>
-                <p className="text-[11px] text-slate-500">Click any event photo below to place it into this frame.</p>
+      {/* Swap Photo Quick Picker Modal (rendered via Portal above sidebar) */}
+      {swapTarget && onSwapSlot && typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[210] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+            <div className="max-h-[85vh] w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900">
+                    Swap Photo — Slide {swapTarget.spreadIndex + 1}, Slot {swapTarget.slotIndex + 1}
+                  </h4>
+                  <p className="text-[11px] text-slate-500">Click any event photo below to place it into this frame.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSwapTarget(null)}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setSwapTarget(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="grid max-h-[65vh] grid-cols-3 gap-2.5 overflow-y-auto p-5 sm:grid-cols-4">
+                {media.map((asset) => {
+                  const src = asset.thumbnail_url || asset.download_url;
+                  return (
+                    <button
+                      key={asset.id}
+                      type="button"
+                      onClick={() => {
+                        onSwapSlot(swapTarget.spreadIndex, swapTarget.slotIndex, asset.id);
+                        setSwapTarget(null);
+                      }}
+                      className="group relative aspect-square overflow-hidden rounded-lg border border-slate-200 bg-slate-100 transition hover:border-indigo-500 hover:ring-2 hover:ring-indigo-300"
+                    >
+                      {src && <img src={src} alt={asset.file_name} className="h-full w-full object-cover object-top" />}
+                      <span className="absolute inset-x-0 bottom-0 truncate bg-black/65 px-1.5 py-0.5 text-[9px] text-white opacity-0 transition group-hover:opacity-100">
+                        {asset.file_name}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="grid max-h-[65vh] grid-cols-3 gap-2.5 overflow-y-auto p-5 sm:grid-cols-4">
-              {media.map((asset) => {
-                const src = asset.thumbnail_url || asset.download_url;
-                return (
-                  <button
-                    key={asset.id}
-                    type="button"
-                    onClick={() => {
-                      onSwapSlot(swapTarget.spreadIndex, swapTarget.slotIndex, asset.id);
-                      setSwapTarget(null);
-                    }}
-                    className="group relative aspect-square overflow-hidden rounded-lg border border-slate-200 bg-slate-100 transition hover:border-indigo-500 hover:ring-2 hover:ring-indigo-300"
-                  >
-                    {src && <img src={src} alt={asset.file_name} className="h-full w-full object-cover object-top" />}
-                    <span className="absolute inset-x-0 bottom-0 truncate bg-black/65 px-1.5 py-0.5 text-[9px] text-white opacity-0 transition group-hover:opacity-100">
-                      {asset.file_name}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 
-  if (isFullscreen) {
-    return (
-      <div className="fixed inset-0 z-[80] flex flex-col justify-center bg-[#09090b]/98 p-4 sm:p-8">
+  if (isFullscreen && typeof document !== "undefined") {
+    return createPortal(
+      <div className="fixed inset-0 z-[190] flex flex-col justify-center bg-[#09090b]/98 p-4 sm:p-8">
         <div className="mx-auto w-full max-w-6xl">{renderViewerBody()}</div>
-      </div>
+      </div>,
+      document.body
     );
   }
 

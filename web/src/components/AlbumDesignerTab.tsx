@@ -44,6 +44,11 @@ import {
   type AlbumTemplateSpec,
 } from "@/lib/album/engine";
 import {
+  analyzeSelectedPhotosMood,
+  matchBestStylesForPhotos,
+  type PhotoMoodAnalysis,
+} from "@/lib/album/photo-ai";
+import {
   FlipBookAlbumViewer,
   SpreadSurface,
 } from "@/components/FlipBookAlbumViewer";
@@ -183,6 +188,7 @@ export function AlbumDesignerTab({
   const [showBleedGuides, setShowBleedGuides] = useState(false);
   const [showStyleCompare, setShowStyleCompare] = useState(false);
   const [styleApplyScope, setStyleApplyScope] = useState<"all" | "active">("all");
+  const [photoMood, setPhotoMood] = useState<PhotoMoodAnalysis | null>(null);
   const [nlPrompt, setNlPrompt] = useState("");
   const [saving, setSaving] = useState(false);
   const [exportProgress, setExportProgress] = useState<string | null>(null);
@@ -219,6 +225,19 @@ export function AlbumDesignerTab({
     () => previewAlbumPlan(selectedMedia.length, pacingMode),
     [selectedMedia.length, pacingMode]
   );
+
+  // Real pixel-level AI analysis whenever user changes selected photos!
+  useEffect(() => {
+    let active = true;
+    const targetPhotos = selectedMedia.length > 0 ? selectedMedia : media;
+    if (targetPhotos.length === 0) return;
+    analyzeSelectedPhotosMood(targetPhotos).then((analysis) => {
+      if (active) setPhotoMood(analysis);
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedMedia, media]);
 
   const sampleThumbUrls = useMemo(
     () =>
@@ -583,6 +602,28 @@ export function AlbumDesignerTab({
   const coverAsset = album?.cover_media_asset_id
     ? mediaById.get(album.cover_media_asset_id)
     : media[0];
+
+  // AI ranks all 28 Pro backgrounds against the ACTUAL pixels of user's selected photos
+  // and returns ONLY the TOP 6 best-matching styles (hiding the other 22!).
+  const aiMatchedStyles = useMemo(() => {
+    const mood: PhotoMoodAnalysis = photoMood ?? {
+      sampledCount: 0,
+      avgBrightness: 50,
+      brightnessBucket: "balanced",
+      brightnessLabel: "Analyzing...",
+      warmthScore: 0,
+      warmthBucket: "neutral",
+      warmthLabel: "Neutral",
+      saturationScore: 40,
+      vibrancyBucket: "classic",
+      vibrancyLabel: "Classic",
+      bokehGlintRatio: 0,
+      hasNightLights: false,
+      dominantPalette: ["#2C221E", "#D4AF6A", "#F6F2EB", "#0E4C4A"],
+      summary: "Analyzing your selected photos...",
+    };
+    return matchBestStylesForPhotos(mood, aiMatch.category, 6);
+  }, [photoMood, aiMatch.category]);
 
   return (
     <div className="mt-6 space-y-6">
@@ -966,14 +1007,37 @@ export function AlbumDesignerTab({
             </div>
           </Card>
 
-          {/* Pro Photoshop-Grade Background Style Bar + Compare All 8 Styles */}
-          <Card className="border-slate-200 bg-gradient-to-r from-slate-950 via-[#1a1525] to-slate-900 p-3.5 text-white shadow-md">
+          {/* AI Photo-Matched Background Style Bar (ONLY Top 6 matching user's photos!) */}
+          <Card className="border-slate-200 bg-gradient-to-r from-slate-950 via-[#1a1525] to-slate-900 p-4 text-white shadow-md">
+            {/* Live extracted color palette & lighting badge from user's selected photos */}
+            {photoMood && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5 text-[11px]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 font-semibold text-emerald-300 ring-1 ring-emerald-400/30">
+                    <Sparkles className="h-3 w-3" /> AI Photo Palette &amp; Mood
+                  </span>
+                  <span className="text-slate-300">{photoMood.summary}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] text-slate-400">Extracted colors:</span>
+                  {photoMood.dominantPalette.map((hex) => (
+                    <span
+                      key={hex}
+                      title={hex}
+                      className="h-4 w-4 rounded-full border border-white/40 shadow-sm"
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                  <Layers className="h-3.5 w-3.5" /> Pro Style:
+                  <Layers className="h-3.5 w-3.5" /> Best For Your Photos ({aiMatchedStyles.length}/{PRO_ART_STYLES.length}):
                 </span>
-                {PRO_ART_STYLES.map((st) => {
+                {aiMatchedStyles.map(({ style: st, score }) => {
                   const currentStyleId =
                     activeSpread?.art_style ??
                     getDefaultArtStyleForCategory(activeTemplate.category);
@@ -992,7 +1056,7 @@ export function AlbumDesignerTab({
                           )
                         );
                         setNotice(
-                          `Applied "${st.name}" (${st.badge}) to ${
+                          `Applied "${st.name}" (${score}% AI photo match) to ${
                             styleApplyScope === "all"
                               ? `all ${album.spreads.length} slides`
                               : `Slide ${activeSpreadIdx + 1}`
@@ -1005,7 +1069,7 @@ export function AlbumDesignerTab({
                           : "bg-white/10 text-slate-200 hover:bg-white/20"
                       }`}
                     >
-                      {st.shortName}
+                      {st.shortName} <span className="opacity-75">{score}%</span>
                     </button>
                   );
                 })}
@@ -1028,13 +1092,13 @@ export function AlbumDesignerTab({
                   onClick={() => setShowStyleCompare(true)}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-rose-500 px-3 py-1.5 text-xs font-bold text-white shadow hover:opacity-95"
                 >
-                  <Sparkles className="h-3.5 w-3.5" /> Compare All 8 Styles
+                  <Sparkles className="h-3.5 w-3.5" /> Compare Top {aiMatchedStyles.length} Matches
                 </button>
               </div>
             </div>
           </Card>
 
-          {/* Side-by-Side Pro Style Comparison Modal (rendered via Portal above sidebar!) */}
+          {/* Side-by-Side AI-Matched Style Comparison Modal (hides lower-match backgrounds!) */}
           {showStyleCompare &&
             typeof document !== "undefined" &&
             (activeSpread ?? album.spreads[0]) &&
@@ -1044,10 +1108,12 @@ export function AlbumDesignerTab({
                   <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/10 px-6 py-4">
                     <div>
                       <h3 className="text-base font-bold">
-                        Compare Pro Photoshop-Grade Background Styles
+                        AI-Recommended Backgrounds for Your Selected Photos
                       </h3>
                       <p className="mt-0.5 text-xs text-slate-300">
-                        Preview your real photos across blurred bokeh backdrops, watercolor torn edges, double exposure, spotlight glow &amp; classic flush grids. Click any card to apply instantly.
+                        {photoMood
+                          ? `${photoMood.summary}. Showing ONLY the top ${aiMatchedStyles.length} matching backgrounds out of ${PRO_ART_STYLES.length} studio designs — clashing styles are hidden.`
+                          : `Showing the top ${aiMatchedStyles.length} matching studio backgrounds for your selected photos.`}
                       </p>
                     </div>
                     <button
@@ -1062,68 +1128,71 @@ export function AlbumDesignerTab({
 
                   <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
                     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                    {PRO_ART_STYLES.map((st) => {
-                      const previewSpread = activeSpread ?? album.spreads[0];
-                      const isCurrent =
-                        (previewSpread.art_style ??
-                          getDefaultArtStyleForCategory(activeTemplate.category)) ===
-                        st.id;
-                      return (
-                        <button
-                          key={st.id}
-                          type="button"
-                          onClick={() => {
-                            setAlbum(
-                              applyArtStyleToAlbum(
-                                album,
-                                st.id as AlbumArtStyle,
-                                styleApplyScope,
-                                activeSpreadIdx
-                              )
-                            );
-                            setShowStyleCompare(false);
-                            setNotice(
-                              `Switched to "${st.name}" across ${
-                                styleApplyScope === "all"
-                                  ? `all ${album.spreads.length} slides`
-                                  : `Slide ${activeSpreadIdx + 1}`
-                              }!`
-                            );
-                          }}
-                          className={`group flex shrink-0 flex-col overflow-hidden rounded-xl border p-2.5 text-left transition ${
-                            isCurrent
-                              ? "border-amber-400 bg-white/10 ring-2 ring-amber-400/40"
-                              : "border-white/10 bg-white/[0.04] hover:border-amber-300/70 hover:bg-white/10"
-                          }`}
-                        >
-                          <div className="relative aspect-[2/1] w-full shrink-0 overflow-hidden rounded-lg shadow-lg">
-                            <SpreadSurface
-                              spread={previewSpread}
-                              spreadIndex={activeSpreadIdx}
-                              totalSpreads={album.spreads.length}
-                              template={activeTemplate}
-                              mediaById={mediaById}
-                              eventName={event.name}
-                              overrideArtStyle={st.id}
-                              compact
-                            />
-                          </div>
-                          <div className="mt-2.5 flex items-center justify-between gap-2 px-1 pb-0.5">
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold text-white">
-                                {st.name}
-                              </p>
-                              <p className="mt-0.5 line-clamp-2 text-[10px] text-slate-400">
-                                {st.description}
-                              </p>
+                      {aiMatchedStyles.map(({ style: st, score, reason }, idx) => {
+                        const previewSpread = activeSpread ?? album.spreads[0];
+                        const isCurrent =
+                          (previewSpread.art_style ??
+                            getDefaultArtStyleForCategory(activeTemplate.category)) ===
+                          st.id;
+                        return (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => {
+                              setAlbum(
+                                applyArtStyleToAlbum(
+                                  album,
+                                  st.id as AlbumArtStyle,
+                                  styleApplyScope,
+                                  activeSpreadIdx
+                                )
+                              );
+                              setShowStyleCompare(false);
+                              setNotice(
+                                `Switched to "${st.name}" (${score}% AI photo match) across ${
+                                  styleApplyScope === "all"
+                                    ? `all ${album.spreads.length} slides`
+                                    : `Slide ${activeSpreadIdx + 1}`
+                                }!`
+                              );
+                            }}
+                            className={`group flex shrink-0 flex-col overflow-hidden rounded-xl border p-2.5 text-left transition ${
+                              isCurrent
+                                ? "border-amber-400 bg-white/10 ring-2 ring-amber-400/40"
+                                : "border-white/10 bg-white/[0.04] hover:border-amber-300/70 hover:bg-white/10"
+                            }`}
+                          >
+                            <div className="relative aspect-[2/1] w-full shrink-0 overflow-hidden rounded-lg shadow-lg">
+                              <SpreadSurface
+                                spread={previewSpread}
+                                spreadIndex={activeSpreadIdx}
+                                totalSpreads={album.spreads.length}
+                                template={activeTemplate}
+                                mediaById={mediaById}
+                                eventName={event.name}
+                                overrideArtStyle={st.id}
+                                compact
+                              />
                             </div>
-                            <span className="shrink-0 rounded-full bg-amber-500/20 px-2 py-0.5 text-[9px] font-semibold text-amber-300">
-                              {isCurrent ? "Active" : st.badge}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
+                            <div className="mt-2.5 flex items-center justify-between gap-2 px-1 pb-0.5">
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-white">
+                                  {idx === 0 ? `★ ${st.name}` : st.name}
+                                </p>
+                                <p className="mt-0.5 text-[10px] font-medium text-emerald-300">
+                                  {reason}
+                                </p>
+                                <p className="mt-0.5 line-clamp-1 text-[10px] text-slate-400">
+                                  {st.description}
+                                </p>
+                              </div>
+                              <span className="shrink-0 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300 ring-1 ring-emerald-400/30">
+                                {isCurrent ? "Active" : `${score}% Match`}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>

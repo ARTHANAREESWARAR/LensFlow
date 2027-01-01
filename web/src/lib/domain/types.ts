@@ -364,15 +364,7 @@ export type SpreadLayoutType =
 
 export type AlbumStatus = "draft" | "review" | "approved" | "print_ready";
 
-export type AlbumArtStyle =
-  | "ps_bokeh_blend"
-  | "ps_watercolor_brush"
-  | "ps_double_exposure"
-  | "ps_gold_editorial"
-  | "ps_film_collage"
-  | "ps_stadium_spotlight"
-  | "ps_pastel_storybook"
-  | "clean_karizma";
+export type AlbumArtStyle = string;
 
 export interface AlbumSpread {
   id: string;

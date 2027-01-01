@@ -1268,9 +1268,7 @@ export async function exportAlbumToPdf(
       // Paint Photoshop-grade blurred bokeh backdrop + atmospheric tint + double-exposure ghost!
       const bgId = spread.media_asset_ids[0];
       const bgImg = bgId ? imgCache.get(bgId) : null;
-      const isLightBg =
-        effectiveArtStyle.id === "ps_watercolor_brush" ||
-        effectiveArtStyle.id === "ps_pastel_storybook";
+      const isLightBg = effectiveArtStyle.isLightCanvas;
       const stamp = getCategoryStampText(tpl.category);
 
       const bgCanvas = document.createElement("canvas");

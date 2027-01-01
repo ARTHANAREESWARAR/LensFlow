@@ -82,6 +82,119 @@ function BrushEdgeMasks({ color }: { color: string }) {
   );
 }
 
+/** Procedural PSD background texture overlay (marble veins, mandala, rays, confetti, grid, paper grain). */
+function TextureOverlay({
+  pattern,
+  isLight,
+  accentHex,
+  borderHex,
+}: {
+  pattern: ProArtStyleSpec["texturePattern"];
+  isLight: boolean;
+  accentHex: string;
+  borderHex: string;
+}) {
+  if (pattern === "none") return null;
+
+  if (pattern === "marble") {
+    return (
+      <div
+        className="pointer-events-none absolute inset-0 opacity-25"
+        style={{
+          backgroundImage:
+            "linear-gradient(122deg, transparent 28%, rgba(180,150,130,0.45) 29%, transparent 31%), linear-gradient(48deg, transparent 58%, rgba(160,145,135,0.35) 59%, transparent 60.5%), linear-gradient(160deg, transparent 70%, rgba(200,170,150,0.3) 71%, transparent 72.5%)",
+        }}
+      />
+    );
+  }
+  if (pattern === "mandala") {
+    return (
+      <svg
+        className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 opacity-20"
+        viewBox="0 0 200 200"
+        fill="none"
+      >
+        {[88, 72, 56, 40, 24].map((r, i) => (
+          <circle
+            key={r}
+            cx="100"
+            cy="100"
+            r={r}
+            stroke={borderHex}
+            strokeWidth={i % 2 === 0 ? "1.5" : "0.8"}
+            strokeDasharray={i % 2 === 1 ? "6 4" : undefined}
+          />
+        ))}
+        {Array.from({ length: 12 }).map((_, i) => (
+          <ellipse
+            key={i}
+            cx="100"
+            cy="26"
+            rx="8"
+            ry="20"
+            stroke={borderHex}
+            strokeWidth="1"
+            transform={`rotate(${i * 30} 100 100)`}
+          />
+        ))}
+      </svg>
+    );
+  }
+  if (pattern === "rays") {
+    return (
+      <div
+        className="pointer-events-none absolute inset-0 opacity-18"
+        style={{
+          backgroundImage: `repeating-conic-gradient(from 0deg at 50% 0%, ${borderHex}33 0deg 8deg, transparent 8deg 22deg)`,
+        }}
+      />
+    );
+  }
+  if (pattern === "confetti") {
+    return (
+      <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-65">
+        {[
+          ["left-[8%] top-[10%]", accentHex],
+          ["left-[19%] top-[24%]", borderHex],
+          ["left-[32%] top-[7%]", "#F59E0B"],
+          ["right-[14%] top-[12%]", accentHex],
+          ["right-[28%] top-[22%]", "#EC4899"],
+          ["left-[10%] bottom-[14%]", "#38BDF8"],
+          ["right-[16%] bottom-[12%]", borderHex],
+          ["right-[34%] bottom-[8%]", "#F59E0B"],
+        ].map(([pos, color], i) => (
+          <span
+            key={i}
+            className={`absolute h-2 w-2 rounded-full ${pos}`}
+            style={{ backgroundColor: color, opacity: 0.65 }}
+          />
+        ))}
+      </div>
+    );
+  }
+  if (pattern === "grid") {
+    return (
+      <div
+        className="pointer-events-none absolute inset-0 opacity-15"
+        style={{
+          backgroundImage: `linear-gradient(to right, ${isLight ? "#000000" : "#FFFFFF"} 1px, transparent 1px), linear-gradient(to bottom, ${isLight ? "#000000" : "#FFFFFF"} 1px, transparent 1px)`,
+          backgroundSize: "36px 36px",
+        }}
+      />
+    );
+  }
+  // Subtle paper / film grain texture
+  return (
+    <div
+      className="pointer-events-none absolute inset-0 opacity-15"
+      style={{
+        backgroundImage: `radial-gradient(${isLight ? "rgba(80,60,40,0.45)" : "rgba(255,255,255,0.4)"} 0.75px, transparent 0.75px)`,
+        backgroundSize: "10px 10px",
+      }}
+    />
+  );
+}
+
 /** Delicate corner vector motifs matching the uploaded PSD aesthetic. */
 function CornerArtOverlay({
   motif,
@@ -162,6 +275,39 @@ function CornerArtOverlay({
         <span className="absolute bottom-3.5 left-3.5 h-4 w-4 border-b-2 border-l-2" style={{ borderColor: borderHex }} />
         <span className="absolute bottom-3.5 right-3.5 h-4 w-4 border-b-2 border-r-2" style={{ borderColor: borderHex }} />
       </div>
+    );
+  }
+  if (motif === "mandala") {
+    return (
+      <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+        <svg className="absolute -bottom-8 -left-8 h-32 w-32 opacity-40" viewBox="0 0 120 120" fill="none">
+          {[50, 38, 26].map((r) => (
+            <circle key={r} cx="60" cy="60" r={r} stroke={borderHex} strokeWidth="1.2" />
+          ))}
+          {Array.from({ length: 8 }).map((_, i) => (
+            <ellipse key={i} cx="60" cy="20" rx="5" ry="12" stroke={borderHex} strokeWidth="1" transform={`rotate(${i * 45} 60 60)`} />
+          ))}
+        </svg>
+        <div className="absolute inset-2 border" style={{ borderColor: `${borderHex}80` }} />
+      </div>
+    );
+  }
+  if (motif === "geometric") {
+    return (
+      <div className="pointer-events-none absolute inset-0 z-20">
+        <div className="absolute inset-2 border" style={{ borderColor: `${borderHex}66` }} />
+        <div className="absolute left-3.5 top-3.5 h-6 w-6 border-l-2 border-t-2" style={{ borderColor: borderHex }} />
+        <div className="absolute right-3.5 top-3.5 h-6 w-6 border-r-2 border-t-2" style={{ borderColor: accentHex }} />
+        <div className="absolute bottom-3.5 left-3.5 h-6 w-6 border-b-2 border-l-2" style={{ borderColor: accentHex }} />
+        <div className="absolute bottom-3.5 right-3.5 h-6 w-6 border-b-2 border-r-2" style={{ borderColor: borderHex }} />
+      </div>
+    );
+  }
+  if (motif === "waves") {
+    return (
+      <svg className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-14 w-full opacity-25" viewBox="0 0 1200 120" preserveAspectRatio="none" fill="none">
+        <path d="M0,60 C240,10 480,110 720,60 C960,10 1080,85 1200,45 L1200,120 L0,120 Z" fill={borderHex} />
+      </svg>
     );
   }
   if (motif === "film") {
@@ -349,8 +495,7 @@ function SpreadSurface({
   });
   const heroBgSrc = photoEntries[0]?.src;
   const ghostSrc = photoEntries[Math.min(1, Math.max(0, photoEntries.length - 1))]?.src;
-  const lightBackdrop =
-    artStyle.id === "ps_watercolor_brush" || artStyle.id === "ps_pastel_storybook";
+  const lightBackdrop = artStyle.isLightCanvas;
   const inkColor = lightBackdrop ? "#2C221E" : "#FAF5EE";
   const sealColor = lightBackdrop ? template.accentHex : template.borderHex;
 
@@ -445,6 +590,14 @@ function SpreadSurface({
       <div
         className="pointer-events-none absolute inset-0"
         style={{ background: artStyle.tintGradient }}
+      />
+
+      {/* Layer 2b: Procedural PSD Texture (Marble / Mandala / Rays / Confetti / Grid / Paper) */}
+      <TextureOverlay
+        pattern={artStyle.texturePattern}
+        isLight={lightBackdrop}
+        accentHex={template.accentHex}
+        borderHex={template.borderHex}
       />
 
       {/* Layer 3: Double-Exposure Feathered Ghost Photo in Center */}

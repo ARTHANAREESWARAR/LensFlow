@@ -243,6 +243,9 @@ export type AuditAction =
   | "ai.review_updated"
   | "gallery.published"
   | "gallery.unpublished"
+  | "album.created"
+  | "album.updated"
+  | "album.exported"
   | "guest.consent_recorded"
   | "guest.match_reported"
   | "guest.qr_accessed";
@@ -337,6 +340,70 @@ export interface MatchReport {
   details?: string;
   status: "open" | "reviewed" | "resolved";
   created_at: string;
+}
+
+// ============================================================
+// Stage 4: AI Album Design Engine
+// ============================================================
+
+export type AlbumSize = "12x12" | "12x18" | "10x15" | "8x12";
+
+export type AlbumTemplateId =
+  | "royal_heritage"
+  | "minimal_editorial"
+  | "obsidian_luxury"
+  | "pastel_story";
+
+export type SpreadLayoutType =
+  | "full_bleed"
+  | "split_2"
+  | "feature_3"
+  | "grid_4";
+
+export type AlbumStatus = "draft" | "review" | "approved" | "print_ready";
+
+export interface AlbumSpread {
+  id: string;
+  order: number;
+  title: string;
+  caption?: string;
+  layout: SpreadLayoutType;
+  media_asset_ids: string[];
+  background_hex?: string;
+}
+
+export interface AlbumVersionSnapshot {
+  version: number;
+  label: string;
+  template_id: AlbumTemplateId;
+  spread_count: number;
+  saved_at: string;
+}
+
+export interface AlbumQualityIssue {
+  severity: "warning" | "error";
+  code: "duplicate_photo" | "low_res" | "empty_spread" | "blur_risk" | "missing_cover";
+  spread_index?: number;
+  media_asset_id?: string;
+  message: string;
+}
+
+export interface AlbumProject {
+  id: string; // `${event_id}_${slug}` or UUID
+  studio_id: string;
+  event_id: string;
+  title: string;
+  album_size: AlbumSize;
+  template_id: AlbumTemplateId;
+  cover_media_asset_id?: string;
+  cover_reason?: string;
+  spreads: AlbumSpread[];
+  status: AlbumStatus;
+  version: number;
+  version_history: AlbumVersionSnapshot[];
+  created_by_user_id: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface EventPublicPreview {

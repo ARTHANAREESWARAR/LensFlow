@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { AIIntelligenceTab } from "@/components/AIIntelligenceTab";
+import { AlbumDesignerTab } from "@/components/AlbumDesignerTab";
 import {
   Button,
   Card,
@@ -74,7 +75,7 @@ export function EventDetailClient() {
     }
   }, [params]);
   const { activeStudio, profile, can } = useAuth();
-  const [tab, setTab] = useState<"media" | "ai" | "qr" | "details">("media");
+  const [tab, setTab] = useState<"media" | "ai" | "album" | "qr" | "details">("media");
   const [event, setEvent] = useState<EventRecord | null>(null);
   const [media, setMedia] = useState<MediaAsset[]>([]);
   const [qrs, setQrs] = useState<EventQR[]>([]);
@@ -584,6 +585,7 @@ export function EventDetailClient() {
         {[
           { id: "media", label: `Media Library (${media.length})` },
           { id: "ai", label: "AI Intelligence" },
+          { id: "album", label: "AI Album Designer" },
           { id: "qr", label: "Guest QR Access" },
           { id: "details", label: "Collections & Team" },
         ].map((t) => (
@@ -774,6 +776,9 @@ export function EventDetailClient() {
           }
         />
       )}
+
+      {/* AI ALBUM DESIGNER TAB (Stage 4) */}
+      {tab === "album" && <AlbumDesignerTab event={event} media={media} />}
 
       {/* QR TAB */}
       {tab === "qr" && (

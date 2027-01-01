@@ -1,0 +1,850 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  CheckCircle2,
+  Download,
+  History,
+  LayoutGrid,
+  Plus,
+  Save,
+  Sparkles,
+  Trash2,
+  Wand2,
+} from "lucide-react";
+import { Button, Card, Input } from "@/components/ui/primitives";
+import { useAuth } from "@/lib/auth/AuthContext";
+import { getRepositories } from "@/lib/repositories";
+import {
+  ALBUM_SIZE_SPECS,
+  ALBUM_TEMPLATES,
+  applyNaturalLanguageCommand,
+  exportAlbumToPdf,
+  generateAlbumDraft,
+  recommendTemplates,
+  validateAlbumQuality,
+} from "@/lib/album/engine";
+import type {
+  AIResult,
+  AlbumProject,
+  AlbumSize,
+  AlbumStatus,
+  AlbumTemplateId,
+  EventRecord,
+  MediaAsset,
+  SpreadLayoutType,
+} from "@/lib/domain/types";
+import { formatDateTime, generateId, nowIso } from "@/lib/utils";
+
+const LAYOUT_OPTIONS: { id: SpreadLayoutType; label: string }[] = [
+  { id: "full_bleed", label: "Full Bleed (1)" },
+  { id: "split_2", label: "2-Up Split" },
+  { id: "feature_3", label: "3-Up Feature" },
+  { id: "grid_4", label: "4-Up Grid" },
+];
+
+const QUICK_PROMPTS = [
+  "use fewer photos on this spread",
+  "make this full bleed",
+  "use grid layout",
+  "switch to dark theme",
+  "switch to minimal theme",
+  "shuffle spread",
+];
+
+export function AlbumDesignerTab({
+  event,
+  media,
+}: {
+  event: EventRecord;
+  media: MediaAsset[];
+}) {
+  const { activeStudio, profile } = useAuth();
+  const [aiResults, setAiResults] = useState<AIResult[]>([]);
+  const [album, setAlbum] = useState<AlbumProject | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const [selectedTemplate, setSelectedTemplate] =
+    useState<AlbumTemplateId>("royal_heritage");
+  const [selectedSize, setSelectedSize] = useState<AlbumSize>("12x18");
+  const [activeSpreadIdx, setActiveSpreadIdx] = useState(0);
+  const [showBleedGuides, setShowBleedGuides] = useState(true);
+  const [nlPrompt, setNlPrompt] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const mediaById = useMemo(() => {
+    const map = new Map<string, MediaAsset>();
+    for (const m of media) map.set(m.id, m);
+    return map;
+  }, [media]);
+
+  const recommendations = useMemo(
+    () => recommendTemplates(event.event_type, media.length, aiResults),
+    [event.event_type, media.length, aiResults]
+  );
+
+  const loadData = useCallback(async () => {
+    if (!activeStudio) return;
+    setLoading(true);
+    try {
+      const repos = getRepositories();
+      const [aiList, albums] = await Promise.all([
+        repos.aiResults.listByEvent(activeStudio.id, event.id).catch(() => []),
+        repos.albums.listByEvent(activeStudio.id, event.id).catch(() => []),
+      ]);
+      setAiResults(aiList);
+      if (albums[0]) {
+        setAlbum(albums[0]);
+        setSelectedTemplate(albums[0].template_id);
+        setSelectedSize(albums[0].album_size);
+      } else {
+        const recs = recommendTemplates(event.event_type, media.length, aiList);
+        if (recs[0]) setSelectedTemplate(recs[0].template.id);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load album designer.");
+    } finally {
+      setLoading(false);
+    }
+  }, [activeStudio, event.id, event.event_type, media.length]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const issues = useMemo(
+    () => (album ? validateAlbumQuality(album, media, aiResults) : []),
+    [album, media, aiResults]
+  );
+
+  const handleGenerateDraft = async () => {
+    if (!activeStudio || !profile || media.length === 0) return;
+    setError(null);
+    setNotice(null);
+    setSaving(true);
+    try {
+      const draft = generateAlbumDraft({
+        studioId: activeStudio.id,
+        event,
+        media,
+        aiResults,
+        templateId: selectedTemplate,
+        albumSize: selectedSize,
+        createdByUserId: profile.id,
+      });
+      const repos = getRepositories();
+      await repos.albums.save(draft);
+      await repos.auditLogs
+        .log({
+          studio_id: activeStudio.id,
+          event_id: event.id,
+          actor_user_id: profile.id,
+          actor_name: profile.display_name,
+          action: "album.created",
+          target_type: "album",
+          target_id: draft.id,
+          metadata: {
+            template: draft.template_id,
+            size: draft.album_size,
+            spreads: draft.spreads.length,
+          },
+        })
+        .catch(() => {});
+      setAlbum(draft);
+      setActiveSpreadIdx(0);
+      setNotice(
+        `AI created "${draft.title}" with ${draft.spreads.length} balanced spreads using ${ALBUM_TEMPLATES[draft.template_id].name}!`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not generate album draft.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveVersion = async (bumpVersion = true) => {
+    if (!album || !activeStudio || !profile) return;
+    setError(null);
+    setNotice(null);
+    setSaving(true);
+    try {
+      const now = nowIso();
+      const nextVersion = bumpVersion ? album.version + 1 : album.version;
+      const updated: AlbumProject = {
+        ...album,
+        version: nextVersion,
+        version_history: bumpVersion
+          ? [
+              {
+                version: nextVersion,
+                label: `Saved draft (${ALBUM_TEMPLATES[album.template_id].name})`,
+                template_id: album.template_id,
+                spread_count: album.spreads.length,
+                saved_at: now,
+              },
+              ...album.version_history,
+            ].slice(0, 30)
+          : album.version_history,
+        updated_at: now,
+      };
+      const repos = getRepositories();
+      await repos.albums.save(updated);
+      await repos.auditLogs
+        .log({
+          studio_id: activeStudio.id,
+          event_id: event.id,
+          actor_user_id: profile.id,
+          actor_name: profile.display_name,
+          action: "album.updated",
+          target_type: "album",
+          target_id: updated.id,
+          metadata: { version: updated.version, status: updated.status },
+        })
+        .catch(() => {});
+      setAlbum(updated);
+      setNotice(
+        bumpVersion
+          ? `Saved album version v${updated.version} to cloud.`
+          : "Album changes saved."
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save album.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRunPrompt = (promptText?: string) => {
+    if (!album) return;
+    const text = (promptText ?? nlPrompt).trim();
+    if (!text) return;
+    const { album: next, summary } = applyNaturalLanguageCommand(
+      album,
+      activeSpreadIdx,
+      text
+    );
+    setAlbum(next);
+    setSelectedTemplate(next.template_id);
+    setNotice(summary);
+    setNlPrompt("");
+  };
+
+  const handleExportPdf = async () => {
+    if (!album || !activeStudio || !profile) return;
+    setError(null);
+    setExporting(true);
+    try {
+      await exportAlbumToPdf(album, media, activeStudio.name, showBleedGuides);
+      await getRepositories()
+        .auditLogs.log({
+          studio_id: activeStudio.id,
+          event_id: event.id,
+          actor_user_id: profile.id,
+          actor_name: profile.display_name,
+          action: "album.exported",
+          target_type: "album",
+          target_id: album.id,
+          metadata: { version: album.version, size: album.album_size },
+        })
+        .catch(() => {});
+      setNotice(
+        `Exported print-ready PDF (${ALBUM_SIZE_SPECS[album.album_size].label}, v${album.version})!`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "PDF export failed.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const updateSpread = (idx: number, patch: Partial<AlbumProject["spreads"][number]>) => {
+    if (!album) return;
+    const spreads = album.spreads.map((s, i) => (i === idx ? { ...s, ...patch } : s));
+    setAlbum({ ...album, spreads });
+  };
+
+  const moveSpread = (from: number, to: number) => {
+    if (!album || to < 0 || to >= album.spreads.length) return;
+    const next = [...album.spreads];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    next.forEach((s, i) => (s.order = i));
+    setAlbum({ ...album, spreads: next });
+    setActiveSpreadIdx(to);
+  };
+
+  const addEmptySpread = () => {
+    if (!album) return;
+    const nextSpread = {
+      id: generateId(),
+      order: album.spreads.length,
+      title: `Spread ${album.spreads.length + 1}`,
+      layout: "split_2" as SpreadLayoutType,
+      media_asset_ids: media[0] ? [media[0].id] : [],
+    };
+    const next = [...album.spreads, nextSpread];
+    setAlbum({ ...album, spreads: next });
+    setActiveSpreadIdx(next.length - 1);
+  };
+
+  const removeSpread = (idx: number) => {
+    if (!album || album.spreads.length <= 1) return;
+    const next = album.spreads.filter((_, i) => i !== idx);
+    next.forEach((s, i) => (s.order = i));
+    setAlbum({ ...album, spreads: next });
+    setActiveSpreadIdx(Math.max(0, Math.min(idx, next.length - 1)));
+  };
+
+  if (loading) {
+    return (
+      <Card className="mt-6 p-10 text-center text-sm text-slate-500">
+        Loading AI Album Designer...
+      </Card>
+    );
+  }
+
+  const activeTemplate = album
+    ? ALBUM_TEMPLATES[album.template_id]
+    : ALBUM_TEMPLATES[selectedTemplate];
+  const activeSpread = album?.spreads[activeSpreadIdx];
+  const coverAsset = album?.cover_media_asset_id
+    ? mediaById.get(album.cover_media_asset_id)
+    : undefined;
+
+  return (
+    <div className="mt-6 space-y-6">
+      {error && (
+        <div className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700 ring-1 ring-rose-200 break-words [overflow-wrap:anywhere]">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-700 ring-1 ring-emerald-200">
+          {notice}
+        </div>
+      )}
+
+      {/* AI Template Recommendation & Draft Generator */}
+      <Card className="border-indigo-100 bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 p-6 text-white">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
+              <Sparkles className="h-3 w-3" /> Stage 4 · AI Album Design Engine
+            </span>
+            <h2 className="mt-2 text-lg font-bold">
+              {album ? album.title : "Generate an AI Album Draft"}
+            </h2>
+            <p className="mt-1 text-xs text-slate-300">
+              Curated studio-approved templates with story sequencing, smart layouts, print validation &amp; real PDF export.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={selectedSize}
+              onChange={(e) => {
+                const sz = e.target.value as AlbumSize;
+                setSelectedSize(sz);
+                if (album) setAlbum({ ...album, album_size: sz });
+              }}
+              className="rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-xs font-medium text-white focus:outline-none"
+            >
+              {Object.entries(ALBUM_SIZE_SPECS).map(([id, spec]) => (
+                <option key={id} value={id} className="bg-slate-900 text-white">
+                  {spec.label}
+                </option>
+              ))}
+            </select>
+
+            <Button
+              size="sm"
+              disabled={saving || media.length === 0}
+              onClick={handleGenerateDraft}
+              className="bg-gradient-to-r from-indigo-500 to-amber-500 text-white hover:opacity-95"
+            >
+              <Wand2 className="h-3.5 w-3.5" />
+              {saving
+                ? "Generating..."
+                : album
+                ? "Regenerate AI Draft"
+                : "Generate AI Album"}
+            </Button>
+          </div>
+        </div>
+
+        {/* Recommended Templates */}
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {recommendations.map((rec, idx) => {
+            const isSelected =
+              (album?.template_id ?? selectedTemplate) === rec.template.id;
+            return (
+              <button
+                key={rec.template.id}
+                type="button"
+                onClick={() => {
+                  setSelectedTemplate(rec.template.id);
+                  if (album) setAlbum({ ...album, template_id: rec.template.id });
+                }}
+                className={`rounded-xl border p-3 text-left transition-all ${
+                  isSelected
+                    ? "border-amber-400 bg-white/15 ring-1 ring-amber-400/50"
+                    : "border-white/10 bg-white/5 hover:bg-white/10"
+                }`}
+              >
+                <div
+                  className={`h-10 w-full rounded-lg bg-gradient-to-r ${rec.template.previewSwatch} border border-white/20`}
+                />
+                <div className="mt-2.5 flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-white">
+                    {rec.template.name}
+                  </span>
+                  <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                    {idx === 0 ? `Top ${rec.score}%` : `${rec.score}%`}
+                  </span>
+                </div>
+                <p className="mt-1 line-clamp-2 text-[10px] text-slate-300">
+                  {rec.reason}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </Card>
+
+      {media.length === 0 ? (
+        <Card className="p-10 text-center text-sm text-slate-500">
+          Upload event photos in <strong>Media Library</strong> first to generate an AI album draft.
+        </Card>
+      ) : !album ? (
+        <Card className="p-10 text-center">
+          <BookOpen className="mx-auto h-10 w-10 text-indigo-400" />
+          <p className="mt-3 text-sm font-semibold text-slate-900">
+            Ready to design your album from {media.length} photo(s)
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            Pick a template above and click <strong>Generate AI Album</strong> to auto-sequence spreads, pick the best cover, and unlock editing &amp; PDF export.
+          </p>
+        </Card>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-12">
+          {/* Left: Interactive Spread Canvas */}
+          <div className="space-y-4 lg:col-span-8">
+            {/* Designer Toolbar */}
+            <Card className="flex flex-wrap items-center justify-between gap-3 p-3.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={album.status}
+                  onChange={(e) =>
+                    setAlbum({ ...album, status: e.target.value as AlbumStatus })
+                  }
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700"
+                >
+                  <option value="draft">Draft</option>
+                  <option value="review">In Client Review</option>
+                  <option value="approved">Approved</option>
+                  <option value="print_ready">Print Ready</option>
+                </select>
+                <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700">
+                  v{album.version}
+                </span>
+                <label className="ml-1 inline-flex items-center gap-1.5 text-xs text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={showBleedGuides}
+                    onChange={(e) => setShowBleedGuides(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
+                  />
+                  Bleed guides
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={saving}
+                  onClick={() => handleSaveVersion(true)}
+                >
+                  <Save className="h-3.5 w-3.5" /> Save Version
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={exporting}
+                  onClick={handleExportPdf}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {exporting ? "Building PDF..." : "Export PDF"}
+                </Button>
+              </div>
+            </Card>
+
+            {/* Spread Canvas */}
+            {activeSpread && (
+              <div
+                className="relative overflow-hidden rounded-2xl border shadow-xl transition-colors duration-500"
+                style={{
+                  backgroundColor: activeTemplate.bgHex,
+                  borderColor: activeTemplate.borderHex,
+                  color: activeTemplate.textHex,
+                }}
+              >
+                {/* Safe-area / bleed indicator */}
+                {showBleedGuides && (
+                  <div
+                    className="pointer-events-none absolute inset-3 rounded-lg border border-dashed"
+                    style={{ borderColor: `${activeTemplate.accentHex}90` }}
+                  />
+                )}
+
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={`${activeSpread.id}-${activeSpread.layout}-${album.template_id}`}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={{ duration: 0.28 }}
+                    className="relative z-10 p-6 sm:p-8"
+                  >
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                      <input
+                        value={activeSpread.title}
+                        onChange={(e) =>
+                          updateSpread(activeSpreadIdx, { title: e.target.value })
+                        }
+                        className="bg-transparent text-base font-bold focus:outline-none focus:underline"
+                        style={{ color: activeTemplate.textHex }}
+                      />
+                      <span
+                        className="text-[11px] font-medium"
+                        style={{ color: activeTemplate.mutedTextHex }}
+                      >
+                        Spread {activeSpreadIdx + 1} / {album.spreads.length} ·{" "}
+                        {ALBUM_SIZE_SPECS[album.album_size].label}
+                      </span>
+                    </div>
+
+                    {/* Dynamic Spread Layout */}
+                    {activeSpread.media_asset_ids.length === 0 ? (
+                      <div className="flex h-64 items-center justify-center rounded-xl border border-dashed border-slate-400/50 text-xs opacity-70">
+                        Empty spread — assign photos or regenerate.
+                      </div>
+                    ) : activeSpread.layout === "full_bleed" ? (
+                      <div className="aspect-[16/10] overflow-hidden rounded-xl shadow-md">
+                        <img
+                          src={
+                            mediaById.get(activeSpread.media_asset_ids[0])
+                              ?.thumbnail_url ?? ""
+                          }
+                          alt="Spread photo"
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
+                    ) : activeSpread.layout === "split_2" ? (
+                      <div className="grid aspect-[16/10] grid-cols-2 gap-3">
+                        {activeSpread.media_asset_ids.slice(0, 2).map((id) => (
+                          <div
+                            key={id}
+                            className="overflow-hidden rounded-xl shadow-md"
+                          >
+                            <img
+                              src={mediaById.get(id)?.thumbnail_url ?? ""}
+                              alt="Spread photo"
+                              className="h-full w-full object-cover"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    ) : activeSpread.layout === "feature_3" ? (
+                      <div className="grid aspect-[16/10] grid-cols-12 gap-3">
+                        <div className="col-span-7 overflow-hidden rounded-xl shadow-md">
+                          <img
+                            src={
+                              mediaById.get(activeSpread.media_asset_ids[0])
+                                ?.thumbnail_url ?? ""
+                            }
+                            alt="Feature photo"
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                        <div className="col-span-5 grid grid-rows-2 gap-3">
+                          {activeSpread.media_asset_ids.slice(1, 3).map((id) => (
+                            <div
+                              key={id}
+                              className="overflow-hidden rounded-xl shadow-md"
+                            >
+                              <img
+                                src={mediaById.get(id)?.thumbnail_url ?? ""}
+                                alt="Secondary photo"
+                                className="h-full w-full object-cover"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid aspect-[16/10] grid-cols-2 grid-rows-2 gap-3">
+                        {activeSpread.media_asset_ids.slice(0, 4).map((id) => (
+                          <div
+                            key={id}
+                            className="overflow-hidden rounded-xl shadow-md"
+                          >
+                            <img
+                              src={mediaById.get(id)?.thumbnail_url ?? ""}
+                              alt="Grid photo"
+                              className="h-full w-full object-cover"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Caption Input */}
+                    <input
+                      value={activeSpread.caption ?? ""}
+                      onChange={(e) =>
+                        updateSpread(activeSpreadIdx, { caption: e.target.value })
+                      }
+                      placeholder="Add optional spread caption..."
+                      className="mt-4 w-full bg-transparent text-center text-xs focus:outline-none focus:underline"
+                      style={{ color: activeTemplate.mutedTextHex }}
+                    />
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+            )}
+
+            {/* Spread Controls */}
+            {activeSpread && (
+              <Card className="flex flex-wrap items-center justify-between gap-3 p-3.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <LayoutGrid className="mr-1 h-4 w-4 text-slate-400" />
+                  {LAYOUT_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        updateSpread(activeSpreadIdx, { layout: opt.id })
+                      }
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                        activeSpread.layout === opt.id
+                          ? "bg-indigo-600 text-white"
+                          : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => moveSpread(activeSpreadIdx, activeSpreadIdx - 1)}
+                    disabled={activeSpreadIdx === 0}
+                    className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+                    title="Move spread left"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={() => moveSpread(activeSpreadIdx, activeSpreadIdx + 1)}
+                    disabled={activeSpreadIdx === album.spreads.length - 1}
+                    className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+                    title="Move spread right"
+                  >
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={addEmptySpread}
+                    className="rounded-lg p-1.5 text-indigo-600 hover:bg-indigo-50"
+                    title="Add spread"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={() => removeSpread(activeSpreadIdx)}
+                    disabled={album.spreads.length <= 1}
+                    className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50 disabled:opacity-30"
+                    title="Delete spread"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </Card>
+            )}
+
+            {/* Natural-Language Editing Bar */}
+            <Card className="p-4">
+              <div className="flex gap-2">
+                <Input
+                  value={nlPrompt}
+                  onChange={(e) => setNlPrompt(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleRunPrompt();
+                  }}
+                  placeholder='Instruct AI: "use fewer photos on this spread" or "switch to dark theme"...'
+                  className="text-xs"
+                />
+                <Button size="sm" onClick={() => handleRunPrompt()}>
+                  <Sparkles className="h-3.5 w-3.5" /> Apply
+                </Button>
+              </div>
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {QUICK_PROMPTS.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => handleRunPrompt(chip)}
+                    className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-medium text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+            </Card>
+
+            {/* Spread Filmstrip */}
+            <div className="flex gap-2.5 overflow-x-auto pb-2">
+              {album.spreads.map((sp, idx) => (
+                <button
+                  key={sp.id}
+                  type="button"
+                  onClick={() => setActiveSpreadIdx(idx)}
+                  className={`shrink-0 rounded-xl border p-2 text-left transition-all ${
+                    idx === activeSpreadIdx
+                      ? "border-indigo-600 bg-indigo-50 ring-1 ring-indigo-300"
+                      : "border-slate-200 bg-white hover:border-slate-300"
+                  }`}
+                >
+                  <div className="h-14 w-24 overflow-hidden rounded-lg bg-slate-100">
+                    {sp.media_asset_ids[0] &&
+                      mediaById.get(sp.media_asset_ids[0])?.thumbnail_url && (
+                        <img
+                          src={
+                            mediaById.get(sp.media_asset_ids[0])
+                              ?.thumbnail_url ?? ""
+                          }
+                          alt={sp.title}
+                          className="h-full w-full object-cover"
+                        />
+                      )}
+                  </div>
+                  <p className="mt-1 text-[10px] font-semibold text-slate-700">
+                    Spread {idx + 1} · {sp.media_asset_ids.length}p
+                  </p>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Right: Cover Pick, Print Validation & Versions */}
+          <div className="space-y-4 lg:col-span-4">
+            {/* Cover Selection */}
+            <Card className="p-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                AI Cover Selection
+              </h3>
+              {coverAsset?.thumbnail_url && (
+                <div className="mt-3 aspect-[4/3] overflow-hidden rounded-xl border border-slate-200">
+                  <img
+                    src={coverAsset.thumbnail_url}
+                    alt="Album Cover"
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+              )}
+              <p className="mt-2.5 text-[11px] leading-relaxed text-slate-600">
+                {album.cover_reason ?? "Pick your favourite hero shot."}
+              </p>
+              <select
+                value={album.cover_media_asset_id ?? ""}
+                onChange={(e) =>
+                  setAlbum({
+                    ...album,
+                    cover_media_asset_id: e.target.value,
+                    cover_reason: "Manually selected by photographer.",
+                  })
+                }
+                className="mt-2 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700"
+              >
+                {media.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    Cover: {m.file_name}
+                  </option>
+                ))}
+              </select>
+            </Card>
+
+            {/* Quality & Print Validation */}
+            <Card className="p-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  AI Print Validation
+                </h3>
+                {issues.length === 0 ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                    <CheckCircle2 className="h-3 w-3" /> Print Ready
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                    <AlertTriangle className="h-3 w-3" /> {issues.length} flag(s)
+                  </span>
+                )}
+              </div>
+              <div className="mt-3 space-y-2 text-xs">
+                {issues.length === 0 ? (
+                  <p className="text-emerald-700">
+                    No duplicates, empty spreads, or severe blur detected. Bleed margin ({ALBUM_SIZE_SPECS[album.album_size].bleedIn} in) verified.
+                  </p>
+                ) : (
+                  issues.map((iss, i) => (
+                    <div
+                      key={i}
+                      className={`rounded-lg p-2.5 text-[11px] ${
+                        iss.severity === "error"
+                          ? "bg-rose-50 text-rose-700 ring-1 ring-rose-200"
+                          : "bg-amber-50 text-amber-800 ring-1 ring-amber-200"
+                      }`}
+                    >
+                      {iss.message}
+                    </div>
+                  ))
+                )}
+              </div>
+            </Card>
+
+            {/* Version History */}
+            <Card className="p-4">
+              <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
+                <History className="h-3.5 w-3.5" /> Version History
+              </h3>
+              <ul className="mt-3 space-y-2 text-xs">
+                {album.version_history.slice(0, 6).map((v) => (
+                  <li
+                    key={v.version}
+                    className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2"
+                  >
+                    <div>
+                      <p className="font-semibold text-slate-800">
+                        v{v.version} · {v.label}
+                      </p>
+                      <p className="text-[10px] text-slate-500">
+                        {v.spread_count} spreads · {formatDateTime(v.saved_at)}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -261,6 +261,25 @@ rules_version = '2';
 //     - status: enum ('open'|'reviewed'|'resolved'; must be 'open' on create)
 //     - created_at: string (required, immutable, ISO-8601 UTC string)
 //
+// Collection: albums/{albumId}
+//   Document ID: `${event_id}_${slug}` or UUID
+//   Fields:
+//     - id: string (required, immutable, == albumId)
+//     - studio_id: string (required, immutable, valid ID)
+//     - event_id: string (required, immutable, valid ID)
+//     - title: string (required, 1..160 chars)
+//     - album_size: enum ('12x12'|'12x18'|'10x15'|'8x12')
+//     - template_id: enum ('royal_heritage'|'minimal_editorial'|'obsidian_luxury'|'pastel_story')
+//     - cover_media_asset_id: string (optional, valid ID)
+//     - cover_reason: string (optional, <= 500 chars)
+//     - spreads: list<map> (required, <= 60 items)
+//     - status: enum ('draft'|'review'|'approved'|'print_ready')
+//     - version: int (required, 1..1000)
+//     - version_history: list<map> (required, <= 100 items)
+//     - created_by_user_id: string (required, immutable, == creator UID)
+//     - created_at: string (required, immutable, ISO-8601 UTC string)
+//     - updated_at: string (required, ISO-8601 UTC string)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -534,6 +553,9 @@ service cloud.firestore {
         'ai.review_updated',
         'gallery.published',
         'gallery.unpublished',
+        'album.created',
+        'album.updated',
+        'album.exported',
         'guest.consent_recorded',
         'guest.match_reported',
         'guest.qr_accessed'
@@ -1316,6 +1338,64 @@ service cloud.firestore {
         && isValidIsoDateString(data.created_at);
     }
 
+    function isValidAlbum(albumId, data) {
+      let allowed = [
+        'id',
+        'studio_id',
+        'event_id',
+        'title',
+        'album_size',
+        'template_id',
+        'cover_media_asset_id',
+        'cover_reason',
+        'spreads',
+        'status',
+        'version',
+        'version_history',
+        'created_by_user_id',
+        'created_at',
+        'updated_at'
+      ];
+      let required = [
+        'id',
+        'studio_id',
+        'event_id',
+        'title',
+        'album_size',
+        'template_id',
+        'spreads',
+        'status',
+        'version',
+        'version_history',
+        'created_by_user_id',
+        'created_at',
+        'updated_at'
+      ];
+      return hasOnlyFields(data, allowed)
+        && hasAllFields(data, required)
+        && isValidId(albumId)
+        && data.id == albumId
+        && isValidId(data.studio_id)
+        && isValidId(data.event_id)
+        && isValidString(data.title, 1, 160)
+        && data.album_size in ['12x12', '12x18', '10x15', '8x12']
+        && data.template_id in [
+          'royal_heritage',
+          'minimal_editorial',
+          'obsidian_luxury',
+          'pastel_story'
+        ]
+        && isOptionalId(data, 'cover_media_asset_id')
+        && isOptionalString(data, 'cover_reason', 0, 500)
+        && data.spreads is list && data.spreads.size() <= 60
+        && data.status in ['draft', 'review', 'approved', 'print_ready']
+        && isValidIntInRange(data.version, 1, 1000)
+        && data.version_history is list && data.version_history.size() <= 100
+        && isValidId(data.created_by_user_id)
+        && isValidIsoDateString(data.created_at)
+        && isValidIsoDateString(data.updated_at);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -1718,7 +1798,38 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 15. Default catch-all deny
+    // 15. Stage 4 AI Album Design projects (tenant-scoped studio records)
+    match /albums/{albumId} {
+      allow read: if isPlatformAdmin()
+        || isActiveMember(resource.data.studio_id);
+
+      allow create: if (
+          hasPermission(request.resource.data.studio_id, 'albums:design')
+          || hasPermission(request.resource.data.studio_id, 'studio:manage')
+          || hasPermission(request.resource.data.studio_id, 'events:update')
+        )
+        && isValidAlbum(albumId, request.resource.data)
+        && request.resource.data.created_by_user_id == request.auth.uid;
+
+      allow update: if (
+          hasPermission(resource.data.studio_id, 'albums:design')
+          || hasPermission(resource.data.studio_id, 'studio:manage')
+          || hasPermission(resource.data.studio_id, 'events:update')
+        )
+        && isValidAlbum(albumId, request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'id',
+          'studio_id',
+          'event_id',
+          'created_by_user_id',
+          'created_at'
+        ]);
+
+      allow delete: if hasPermission(resource.data.studio_id, 'albums:design')
+        || hasPermission(resource.data.studio_id, 'studio:manage');
+    }
+
+    // 16. Default catch-all deny
     match /{document=**} {
       allow read, write: if false;
     }

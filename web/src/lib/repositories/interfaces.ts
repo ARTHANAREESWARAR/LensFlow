@@ -1,5 +1,6 @@
 import type {
   AIResult,
+  AlbumProject,
   AuditLog,
   ConsentRecord,
   EventPublicPreview,
@@ -144,6 +145,12 @@ export interface AuditLogRepository {
   log(entry: Omit<AuditLog, "id" | "created_at">): Promise<void>;
 }
 
+export interface AlbumRepository {
+  listByEvent(studioId: string, eventId: string): Promise<AlbumProject[]>;
+  save(album: AlbumProject): Promise<void>;
+  delete(albumId: string): Promise<void>;
+}
+
 export interface DataRepositories {
   provider: "firebase" | "postgres";
   users: UserRepository;
@@ -156,6 +163,7 @@ export interface DataRepositories {
   aiResults: AIResultRepository;
   gallery: GalleryRepository;
   matchReports: MatchReportRepository;
+  albums: AlbumRepository;
   consents: ConsentRepository;
   auditLogs: AuditLogRepository;
 }

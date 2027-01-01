@@ -16,6 +16,7 @@ import {
 import { getFirebaseServices } from "@/lib/firebase/client";
 import type {
   AIResult,
+  AlbumProject,
   AuditLog,
   ConsentRecord,
   EventPublicPreview,
@@ -52,6 +53,7 @@ export const COLLECTIONS = {
   aiResults: "ai_results",
   galleryItems: "gallery_items",
   matchReports: "match_reports",
+  albums: "albums",
   consentRecords: "consent_records",
   auditLogs: "audit_logs",
 } as const;
@@ -658,6 +660,28 @@ export function createFirebaseRepositories(): DataRepositories {
         await updateDoc(doc(getDb(), COLLECTIONS.matchReports, reportId), {
           status,
         });
+      },
+    },
+
+    albums: {
+      async listByEvent(studioId: string, eventId: string): Promise<AlbumProject[]> {
+        const q = query(
+          collection(getDb(), COLLECTIONS.albums),
+          where("studio_id", "==", studioId),
+          where("event_id", "==", eventId),
+          orderBy("updated_at", "desc")
+        );
+        const snap = await getDocs(q);
+        return snap.docs.map((d) => d.data() as AlbumProject);
+      },
+      async save(album: AlbumProject): Promise<void> {
+        await setDoc(
+          doc(getDb(), COLLECTIONS.albums, album.id),
+          stripUndefined({ ...album, updated_at: nowIso() })
+        );
+      },
+      async delete(albumId: string): Promise<void> {
+        await deleteDoc(doc(getDb(), COLLECTIONS.albums, albumId));
       },
     },
 

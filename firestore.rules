@@ -1,0 +1,1287 @@
+rules_version = '2';
+
+// ===============================================================
+// LensFlow — Cloud Firestore Security Rules (Standard Edition)
+// Project: lensflow-in-2027
+// ===============================================================
+//
+// Assumed Data Model
+// ===============================================================
+//
+// All primary/foreign keys are string IDs; all timestamps are ISO-8601
+// UTC strings (no Firestore DocumentReferences or Timestamp objects).
+//
+// Collection: users/{userId}
+//   Document ID: Firebase Auth UID
+//   Fields:
+//     - id: string (required, immutable, == userId)
+//     - email: string (required, valid email, <= 254 chars)
+//     - phone: string (optional, <= 32 chars)
+//     - display_name: string (required, 1..120 chars)
+//     - photo_url: string (optional, valid http(s) URL, <= 2048 chars)
+//     - email_verified: bool (required)
+//     - created_at: string (required, immutable, ISO-8601 UTC string)
+//     - updated_at: string (required, ISO-8601 UTC string)
+//
+// Collection: studio_slugs/{slug}
+//   Document ID: lowercase URL slug
+//   Fields:
+//     - slug: string (required, immutable, == doc ID, slug format, 2..80 chars)
+//     - studio_id: string (required, immutable, valid ID)
+//     - owner_user_id: string (required, immutable, == request.auth.uid)
+//     - created_at: string (optional, immutable, ISO-8601 UTC string)
+//
+// Collection: studios/{studioId}
+//   Document ID: studio UUID/ID
+//   Fields:
+//     - id: string (required, immutable, == studioId)
+//     - name: string (required, 1..120 chars)
+//     - slug: string (required, slug format, 2..80 chars)
+//     - logo_url: string (optional, valid http(s) URL, <= 2048 chars)
+//     - brand_color: string (required, hex color #RGB..#RRGGBBAA)
+//     - contact_email: string (required, valid email, <= 254 chars)
+//     - contact_phone: string (optional, <= 32 chars)
+//     - address: string (optional, <= 500 chars)
+//     - country: string (required, 2..80 chars)
+//     - currency: string (required, 3..10 chars)
+//     - timezone: string (required, 1..80 chars)
+//     - owner_user_id: string (required, immutable, == creator UID)
+//     - default_guest_access_mode: enum ('open'|'password'|'otp'|'invite_only')
+//     - default_download_allowed: bool (required)
+//     - default_watermark_enabled: bool (required)
+//     - notification_email_enabled: bool (required)
+//     - created_at: string (required, immutable, ISO-8601 UTC string)
+//     - updated_at: string (required, ISO-8601 UTC string)
+//
+// Collection: memberships/{membershipId}
+//   Document ID: `${studio_id}_${user_id}`
+//   Fields:
+//     - id: string (required, immutable, == membershipId)
+//     - studio_id: string (required, immutable, valid ID)
+//     - user_id: string (required, immutable, valid ID)
+//     - user_email: string (required, valid email, <= 254 chars)
+//     - user_name: string (required, 1..120 chars)
+//     - role: enum StudioRole (owner can only be created/modified by owner)
+//     - permissions: list<Permission> (required, <= 17, valid enum values)
+//     - status: enum ('active'|'invited'|'suspended')
+//     - invited_by_user_id: string (optional, valid ID)
+//     - created_at: string (required, immutable, ISO-8601 UTC string)
+//     - updated_at: string (required, ISO-8601 UTC string)
+//
+// Collection: invitations/{invitationId}
+//   Document ID: invitation UUID/ID
+//   Fields:
+//     - id: string (required, immutable, == invitationId)
+//     - studio_id: string (required, immutable, valid ID)
+//     - studio_name: string (required, 1..120 chars)
+//     - email: string (required, immutable, valid email, <= 254 chars)
+//     - role: enum StudioRole (cannot be 'owner')
+//     - permissions: list<Permission> (required, <= 17, valid enum values)
+//     - token: string (required, immutable, 8..128 chars)
+//     - status: enum ('pending'|'accepted'|'revoked'|'expired')
+//     - invited_by_user_id: string (required, immutable, == creator UID)
+//     - expires_at: string (required, ISO-8601 UTC string)
+//     - created_at: string (required, immutable, ISO-8601 UTC string)
+//
+// Collection: events/{eventId}
+//   Document ID: event UUID/ID
+//   Fields:
+//     - id: string (required, immutable, == eventId)
+//     - studio_id: string (required, immutable, valid ID)
+//     - name: string (required, 1..160 chars)
+//     - event_type: string (required, 1..80 chars)
+//     - event_date: string (required, YYYY-MM-DD or ISO-8601, 10..64 chars)
+//     - venue: string (required, 1..200 chars)
+//     - client_name: string (required, 1..120 chars)
+//     - client_email: string (optional, valid email, <= 254 chars)
+//     - client_phone: string (optional, <= 32 chars)
+//     - description: string (optional, <= 2000 chars)
+//     - status: enum EventStatus
+//     - collections: list<map> (required, <= 50 items)
+//     - assigned_members: list<map> (required, <= 100 items)
+//     - assigned_user_ids: list<string> (required, <= 100 items)
+//     - media_count: int (required, 0..1000000, must be 0 on create)
+//     - storage_bytes_used: int (required, 0..1099511627776, must be 0 on create)
+//     - cover_image_url: string (optional, valid http(s) URL, <= 2048 chars)
+//     - created_by_user_id: string (required, immutable, == creator UID)
+//     - created_at: string (required, immutable, ISO-8601 UTC string)
+//     - updated_at: string (required, ISO-8601 UTC string)
+//
+// Collection: event_qrs/{qrToken}
+//   Document ID: unguessable random QR token
+//   Fields:
+//     - id: string (required, immutable, valid ID)
+//     - studio_id: string (required, immutable, valid ID)
+//     - event_id: string (required, immutable, valid ID)
+//     - token: string (required, immutable, == qrToken, 8..128 chars)
+//     - is_active: bool (required)
+//     - revoked_at: string (optional, ISO-8601 UTC string)
+//     - revoked_by_user_id: string (optional, valid ID)
+//     - expires_at: string (optional, ISO-8601 UTC string)
+//     - access_policy: map QrAccessPolicy (strict keys & types)
+//     - scan_count: int (required, 0..100000000, must be 0 on create)
+//     - created_by_user_id: string (required, immutable, == creator UID)
+//     - created_at: string (required, immutable, ISO-8601 UTC string)
+//     - updated_at: string (required, ISO-8601 UTC string)
+//
+// Collection: event_qr_previews/{qrToken}
+//   Document ID: unguessable random QR token (exact-get PUBLIC, list DENIED)
+//   Contains NO password_hash, NO client contact info, NO studio PII.
+//   Fields:
+//     - studio_id: string (required, immutable, valid ID)
+//     - studio_name: string (required, 1..120 chars)
+//     - studio_brand_color: string (required, hex color)
+//     - studio_logo_url: string (optional, valid http(s) URL, <= 2048 chars)
+//     - event_id: string (required, immutable, valid ID)
+//     - event_name: string (required, 1..160 chars)
+//     - event_type: string (required, 1..80 chars)
+//     - event_date: string (required, YYYY-MM-DD or ISO-8601, 10..64 chars)
+//     - venue: string (required, 1..200 chars)
+//     - collections: list<map> (required, <= 50 items)
+//     - qr_token: string (required, immutable, == qrToken, 8..128 chars)
+//     - is_active: bool (required)
+//     - is_expired: bool (required)
+//     - access_policy: map (strict keys, NO password_hash, includes requires_password)
+//
+// Collection: media_assets/{assetId}
+//   Document ID: asset UUID/ID
+//   Fields:
+//     - id: string (required, immutable, == assetId)
+//     - studio_id: string (required, immutable, valid ID)
+//     - event_id: string (required, immutable, valid ID)
+//     - collection_id: string (required, valid ID)
+//     - file_name: string (required, 1..255 chars)
+//     - content_type: enum allowed image MIME types
+//     - size_bytes: int (required, 1..52428800)
+//     - checksum_sha256: string (optional, 64 hex chars)
+//     - storage_path: string (required, immutable, scoped under studios/{studio_id}/events/{event_id}/)
+//     - download_url: string (optional, valid http(s) URL, <= 2048 chars)
+//     - thumbnail_url: string (optional, valid http(s) URL, <= 2048 chars)
+//     - status: enum ('queued'|'processing'|'ready'|'failed'|'retrying')
+//     - processing_error: string (optional, <= 1000 chars)
+//     - ai_job_id: string (optional, valid ID)
+//     - width: int (optional, 1..100000)
+//     - height: int (optional, 1..100000)
+//     - captured_at: string (optional, ISO-8601 UTC string)
+//     - uploaded_by_user_id: string (required, immutable, == creator UID)
+//     - uploaded_by_name: string (required, 1..120 chars)
+//     - created_at: string (required, immutable, ISO-8601 UTC string)
+//     - updated_at: string (required, ISO-8601 UTC string)
+//
+// Collection: consent_records/{consentId}
+//   Document ID: consent UUID/ID (public create tied to active QR preview)
+//   Fields:
+//     - id: string (required, == consentId)
+//     - studio_id: string (required, valid ID, matches preview)
+//     - event_id: string (required, valid ID, matches preview)
+//     - qr_token: string (required, valid token, active preview exists)
+//     - guest_session_id: string (required, valid ID, 8..128 chars)
+//     - purpose: string (required, == 'face_matching')
+//     - consent_given: bool (required)
+//     - retention_days: int (required, 1..365)
+//     - policy_version: string (required, 1..40 chars)
+//     - created_at: string (required, ISO-8601 UTC string)
+//     (withdrawn_at disallowed on client create; client updates/deletes denied)
+//
+// Collection: audit_logs/{logId}
+//   Document ID: log UUID/ID (append-only; update/delete denied)
+//   Fields:
+//     - id: string (required, == logId)
+//     - studio_id: string (required, valid ID)
+//     - event_id: string (optional, valid ID)
+//     - actor_user_id: string (required, == request.auth.uid)
+//     - actor_name: string (required, 1..120 chars)
+//     - action: enum AuditAction
+//     - target_type: string (required, 1..60 chars)
+//     - target_id: string (required, 1..128 chars)
+//     - metadata: map (optional, <= 20 keys)
+//     - created_at: string (required, ISO-8601 UTC string)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Core Auth & Membership Helpers
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function memberPath(studioId) {
+      return /databases/$(database)/documents/memberships/$(studioId + '_' + request.auth.uid);
+    }
+
+    function getMember(studioId) {
+      return get(memberPath(studioId));
+    }
+
+    function isActiveMember(studioId) {
+      return isAuthenticated()
+        && studioId is string
+        && studioId.size() >= 1
+        && studioId.size() <= 128
+        && exists(memberPath(studioId))
+        && getMember(studioId).data.status == 'active';
+    }
+
+    function hasPermission(studioId, perm) {
+      return isActiveMember(studioId)
+        && perm in getMember(studioId).data.permissions;
+    }
+
+    function isStudioOwner(studioId) {
+      return isActiveMember(studioId)
+        && getMember(studioId).data.role == 'owner';
+    }
+
+    function isStudioCreator(studioId) {
+      let studioPath = /databases/$(database)/documents/studios/$(studioId);
+      return isAuthenticated()
+        && (
+          (exists(studioPath) && get(studioPath).data.owner_user_id == request.auth.uid)
+          || (existsAfter(studioPath) && getAfter(studioPath).data.owner_user_id == request.auth.uid)
+        );
+    }
+
+    // ===============================================================
+    // Generic Schema & Format Validation Helpers
+    // ===============================================================
+
+    function hasOnlyFields(data, allowed) {
+      return data.keys().hasOnly(allowed);
+    }
+
+    function hasAllFields(data, required) {
+      return data.keys().hasAll(required);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidId(val) {
+      return val is string
+        && val.size() >= 1
+        && val.size() <= 128
+        && val.matches("^[a-zA-Z0-9_-]+$");
+    }
+
+    function isOptionalId(data, field) {
+      return !(field in data) || isValidId(data[field]);
+    }
+
+    function isValidToken(val) {
+      return val is string
+        && val.size() >= 8
+        && val.size() <= 128
+        && val.matches("^[a-zA-Z0-9_-]+$");
+    }
+
+    function isValidSlug(val) {
+      return val is string
+        && val.size() >= 2
+        && val.size() <= 80
+        && val.matches("^[a-z0-9]+(?:-[a-z0-9]+)*$");
+    }
+
+    function isValidEmail(val) {
+      return val is string
+        && val.size() >= 3
+        && val.size() <= 254
+        && val.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isOptionalEmail(data, field) {
+      return !(field in data) || isValidEmail(data[field]);
+    }
+
+    function isValidUrl(val) {
+      return val is string
+        && val.size() >= 8
+        && val.size() <= 2048
+        && (val.matches("^https://.*") || val.matches("^http://.*"));
+    }
+
+    function isOptionalUrl(data, field) {
+      return !(field in data) || isValidUrl(data[field]);
+    }
+
+    function isValidHexColor(val) {
+      return val is string
+        && val.matches("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$");
+    }
+
+    // Validates ISO-8601 UTC/offset datetime string format (format check only).
+    function isValidIsoDateString(val) {
+      return val is string
+        && val.size() >= 19
+        && val.size() <= 64
+        && val.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$");
+    }
+
+    function isOptionalIsoDateString(data, field) {
+      return !(field in data) || isValidIsoDateString(data[field]);
+    }
+
+    // Validates YYYY-MM-DD date or full ISO-8601 datetime string.
+    function isValidEventDateString(val) {
+      return val is string
+        && val.size() >= 10
+        && val.size() <= 64
+        && (
+          val.matches("^\\d{4}-\\d{2}-\\d{2}$")
+          || val.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$")
+        );
+    }
+
+    function isValidIntInRange(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    function isOptionalIntInRange(data, field, minVal, maxVal) {
+      return !(field in data) || isValidIntInRange(data[field], minVal, maxVal);
+    }
+
+    // ===============================================================
+    // Domain Enum Helpers
+    // ===============================================================
+
+    function validRoles() {
+      return [
+        'owner',
+        'studio_admin',
+        'photographer',
+        'editor',
+        'album_designer',
+        'client_manager',
+        'finance_readonly'
+      ];
+    }
+
+    function validPermissions() {
+      return [
+        'studio:manage',
+        'studio:billing',
+        'team:manage',
+        'events:create',
+        'events:read_all',
+        'events:read_assigned',
+        'events:update',
+        'qr:manage',
+        'media:upload',
+        'media:edit',
+        'media:delete',
+        'ai:review',
+        'galleries:publish',
+        'albums:design',
+        'clients:manage',
+        'reports:view',
+        'audit:view'
+      ];
+    }
+
+    function isValidPermissionsList(perms) {
+      return perms is list
+        && perms.size() <= 17
+        && perms.hasOnly(validPermissions());
+    }
+
+    function validGuestAccessModes() {
+      return ['open', 'password', 'otp', 'invite_only'];
+    }
+
+    function validEventStatuses() {
+      return [
+        'planning',
+        'uploading',
+        'processing',
+        'gallery_published',
+        'album_review',
+        'delivered',
+        'archived'
+      ];
+    }
+
+    function validMediaStatuses() {
+      return ['queued', 'processing', 'ready', 'failed', 'retrying'];
+    }
+
+    function validImageContentTypes() {
+      return [
+        'image/jpeg',
+        'image/png',
+        'image/webp',
+        'image/heic',
+        'image/heif',
+        'image/tiff'
+      ];
+    }
+
+    function validAuditActions() {
+      return [
+        'studio.created',
+        'studio.updated',
+        'team.invited',
+        'team.role_updated',
+        'event.created',
+        'event.updated',
+        'event.status_changed',
+        'qr.created',
+        'qr.regenerated',
+        'qr.revoked',
+        'media.uploaded',
+        'media.deleted',
+        'guest.consent_recorded',
+        'guest.qr_accessed'
+      ];
+    }
+
+    // ===============================================================
+    // Domain Validators (called in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidUserProfile(userId, data) {
+      let allowed = [
+        'id',
+        'email',
+        'phone',
+        'display_name',
+        'photo_url',
+        'email_verified',
+        'created_at',
+        'updated_at'
+      ];
+      let required = [
+        'id',
+        'email',
+        'display_name',
+        'email_verified',
+        'created_at',
+        'updated_at'
+      ];
+      return hasOnlyFields(data, allowed)
+        && hasAllFields(data, required)
+        && data.id == userId
+        && isValidEmail(data.email)
+        && isOptionalString(data, 'phone', 0, 32)
+        && isValidString(data.display_name, 1, 120)
+        && isOptionalUrl(data, 'photo_url')
+        && data.email_verified is bool
+        && isValidIsoDateString(data.created_at)
+        && isValidIsoDateString(data.updated_at);
+    }
+
+    function isValidStudioSlug(slug, data) {
+      let allowed = ['slug', 'studio_id', 'owner_user_id', 'created_at'];
+      let required = ['slug', 'studio_id', 'owner_user_id'];
+      return hasOnlyFields(data, allowed)
+        && hasAllFields(data, required)
+        && isValidSlug(slug)
+        && data.slug == slug
+        && isValidId(data.studio_id)
+        && isValidId(data.owner_user_id)
+        && isOptionalIsoDateString(data, 'created_at');
+    }
+
+    function isValidStudio(studioId, data) {
+      let allowed = [
+        'id',
+        'name',
+        'slug',
+        'logo_url',
+        'brand_color',
+        'contact_email',
+        'contact_phone',
+        'address',
+        'country',
+        'currency',
+        'timezone',
+        'owner_user_id',
+        'default_guest_access_mode',
+        'default_download_allowed',
+        'default_watermark_enabled',
+        'notification_email_enabled',
+        'created_at',
+        'updated_at'
+      ];
+      let required = [
+        'id',
+        'name',
+        'slug',
+        'brand_color',
+        'contact_email',
+        'country',
+        'currency',
+        'timezone',
+        'owner_user_id',
+        'default_guest_access_mode',
+        'default_download_allowed',
+        'default_watermark_enabled',
+        'notification_email_enabled',
+        'created_at',
+        'updated_at'
+      ];
+      return hasOnlyFields(data, allowed)
+        && hasAllFields(data, required)
+        && isValidId(studioId)
+        && data.id == studioId
+        && isValidString(data.name, 1, 120)
+        && isValidSlug(data.slug)
+        && isOptionalUrl(data, 'logo_url')
+        && isValidHexColor(data.brand_color)
+        && isValidEmail(data.contact_email)
+        && isOptionalString(data, 'contact_phone', 0, 32)
+        && isOptionalString(data, 'address', 0, 500)
+        && isValidString(data.country, 2, 80)
+        && isValidString(data.currency, 3, 10)
+        && isValidString(data.timezone, 1, 80)
+        && isValidId(data.owner_user_id)
+        && data.default_guest_access_mode in validGuestAccessModes()
+        && data.default_download_allowed is bool
+        && data.default_watermark_enabled is bool
+        && data.notification_email_enabled is bool
+        && isValidIsoDateString(data.created_at)
+        && isValidIsoDateString(data.updated_at);
+    }
+
+    function isValidMembership(membershipId, data) {
+      let allowed = [
+        'id',
+        'studio_id',
+        'user_id',
+        'user_email',
+        'user_name',
+        'role',
+        'permissions',
+        'status',
+        'invited_by_user_id',
+        'created_at',
+        'updated_at'
+      ];
+      let required = [
+        'id',
+        'studio_id',
+        'user_id',
+        'user_email',
+        'user_name',
+        'role',
+        'permissions',
+        'status',
+        'created_at',
+        'updated_at'
+      ];
+      return hasOnlyFields(data, allowed)
+        && hasAllFields(data, required)
+        && isValidId(data.studio_id)
+        && isValidId(data.user_id)
+        && membershipId == data.studio_id + '_' + data.user_id
+        && data.id == membershipId
+        && isValidEmail(data.user_email)
+        && isValidString(data.user_name, 1, 120)
+        && data.role in validRoles()
+        && isValidPermissionsList(data.permissions)
+        && data.status in ['active', 'invited', 'suspended']
+        && isOptionalId(data, 'invited_by_user_id')
+        && isValidIsoDateString(data.created_at)
+        && isValidIsoDateString(data.updated_at);
+    }
+
+    function isValidInvitation(invitationId, data) {
+      let allowed = [
+        'id',
+        'studio_id',
+        'studio_name',
+        'email',
+        'role',
+        'permissions',
+        'token',
+        'status',
+        'invited_by_user_id',
+        'expires_at',
+        'created_at'
+      ];
+      return hasOnlyFields(data, allowed)
+        && hasAllFields(data, allowed)
+        && isValidId(invitationId)
+        && data.id == invitationId
+        && isValidId(data.studio_id)
+        && isValidString(data.studio_name, 1, 120)
+        && isValidEmail(data.email)
+        && data.role in validRoles()
+        && data.role != 'owner'
+        && isValidPermissionsList(data.permissions)
+        && isValidToken(data.token)
+        && data.status in ['pending', 'accepted', 'revoked', 'expired']
+        && isValidId(data.invited_by_user_id)
+        && isValidIsoDateString(data.expires_at)
+        && isValidIsoDateString(data.created_at);
+    }
+
+    function isValidEvent(eventId, data) {
+      let allowed = [
+        'id',
+        'studio_id',
+        'name',
+        'event_type',
+        'event_date',
+        'venue',
+        'client_name',
+        'client_email',
+        'client_phone',
+        'description',
+        'status',
+        'collections',
+        'assigned_members',
+        'assigned_user_ids',
+        'media_count',
+        'storage_bytes_used',
+        'cover_image_url',
+        'created_by_user_id',
+        'created_at',
+        'updated_at'
+      ];
+      let required = [
+        'id',
+        'studio_id',
+        'name',
+        'event_type',
+        'event_date',
+        'venue',
+        'client_name',
+        'status',
+        'collections',
+        'assigned_members',
+        'assigned_user_ids',
+        'media_count',
+        'storage_bytes_used',
+        'created_by_user_id',
+        'created_at',
+        'updated_at'
+      ];
+      return hasOnlyFields(data, allowed)
+        && hasAllFields(data, required)
+        && isValidId(eventId)
+        && data.id == eventId
+        && isValidId(data.studio_id)
+        && isValidString(data.name, 1, 160)
+        && isValidString(data.event_type, 1, 80)
+        && isValidEventDateString(data.event_date)
+        && isValidString(data.venue, 1, 200)
+        && isValidString(data.client_name, 1, 120)
+        && isOptionalEmail(data, 'client_email')
+        && isOptionalString(data, 'client_phone', 0, 32)
+        && isOptionalString(data, 'description', 0, 2000)
+        && data.status in validEventStatuses()
+        && data.collections is list && data.collections.size() <= 50
+        && data.assigned_members is list && data.assigned_members.size() <= 100
+        && data.assigned_user_ids is list && data.assigned_user_ids.size() <= 100
+        && isValidIntInRange(data.media_count, 0, 1000000)
+        && isValidIntInRange(data.storage_bytes_used, 0, 1099511627776)
+        && isOptionalUrl(data, 'cover_image_url')
+        && isValidId(data.created_by_user_id)
+        && isValidIsoDateString(data.created_at)
+        && isValidIsoDateString(data.updated_at);
+    }
+
+    function isValidQrAccessPolicy(policy) {
+      let allowed = [
+        'mode',
+        'password_hash',
+        'password_hint',
+        'allow_selfie_matching',
+        'allow_manual_browsing',
+        'allow_downloads',
+        'allow_sharing',
+        'allow_favourites',
+        'consent_retention_days',
+        'custom_branding_note'
+      ];
+      let required = [
+        'mode',
+        'allow_selfie_matching',
+        'allow_manual_browsing',
+        'allow_downloads',
+        'allow_sharing',
+        'allow_favourites',
+        'consent_retention_days'
+      ];
+      return policy is map
+        && hasOnlyFields(policy, allowed)
+        && hasAllFields(policy, required)
+        && policy.mode in validGuestAccessModes()
+        && isOptionalString(policy, 'password_hash', 1, 256)
+        && isOptionalString(policy, 'password_hint', 0, 200)
+        && policy.allow_selfie_matching is bool
+        && policy.allow_manual_browsing is bool
+        && policy.allow_downloads is bool
+        && policy.allow_sharing is bool
+        && policy.allow_favourites is bool
+        && isValidIntInRange(policy.consent_retention_days, 1, 365)
+        && isOptionalString(policy, 'custom_branding_note', 0, 500);
+    }
+
+    function isValidEventQr(qrToken, data) {
+      let allowed = [
+        'id',
+        'studio_id',
+        'event_id',
+        'token',
+        'is_active',
+        'revoked_at',
+        'revoked_by_user_id',
+        'expires_at',
+        'access_policy',
+        'scan_count',
+        'created_by_user_id',
+        'created_at',
+        'updated_at'
+      ];
+      let required = [
+        'id',
+        'studio_id',
+        'event_id',
+        'token',
+        'is_active',
+        'access_policy',
+        'scan_count',
+        'created_by_user_id',
+        'created_at',
+        'updated_at'
+      ];
+      return hasOnlyFields(data, allowed)
+        && hasAllFields(data, required)
+        && isValidToken(qrToken)
+        && data.token == qrToken
+        && isValidId(data.id)
+        && isValidId(data.studio_id)
+        && isValidId(data.event_id)
+        && data.is_active is bool
+        && isOptionalIsoDateString(data, 'revoked_at')
+        && isOptionalId(data, 'revoked_by_user_id')
+        && isOptionalIsoDateString(data, 'expires_at')
+        && isValidQrAccessPolicy(data.access_policy)
+        && isValidIntInRange(data.scan_count, 0, 100000000)
+        && isValidId(data.created_by_user_id)
+        && isValidIsoDateString(data.created_at)
+        && isValidIsoDateString(data.updated_at);
+    }
+
+    function isValidPublicQrAccessPolicy(policy) {
+      let allowed = [
+        'mode',
+        'password_hint',
+        'allow_selfie_matching',
+        'allow_manual_browsing',
+        'allow_downloads',
+        'allow_sharing',
+        'allow_favourites',
+        'consent_retention_days',
+        'custom_branding_note',
+        'requires_password'
+      ];
+      let required = [
+        'mode',
+        'allow_selfie_matching',
+        'allow_manual_browsing',
+        'allow_downloads',
+        'allow_sharing',
+        'allow_favourites',
+        'consent_retention_days',
+        'requires_password'
+      ];
+      return policy is map
+        && !('password_hash' in policy)
+        && hasOnlyFields(policy, allowed)
+        && hasAllFields(policy, required)
+        && policy.mode in validGuestAccessModes()
+        && isOptionalString(policy, 'password_hint', 0, 200)
+        && policy.allow_selfie_matching is bool
+        && policy.allow_manual_browsing is bool
+        && policy.allow_downloads is bool
+        && policy.allow_sharing is bool
+        && policy.allow_favourites is bool
+        && isValidIntInRange(policy.consent_retention_days, 1, 365)
+        && isOptionalString(policy, 'custom_branding_note', 0, 500)
+        && policy.requires_password is bool;
+    }
+
+    function isValidEventQrPreview(qrToken, data) {
+      let allowed = [
+        'studio_id',
+        'studio_name',
+        'studio_brand_color',
+        'studio_logo_url',
+        'event_id',
+        'event_name',
+        'event_type',
+        'event_date',
+        'venue',
+        'collections',
+        'qr_token',
+        'is_active',
+        'is_expired',
+        'access_policy'
+      ];
+      let required = [
+        'studio_id',
+        'studio_name',
+        'studio_brand_color',
+        'event_id',
+        'event_name',
+        'event_type',
+        'event_date',
+        'venue',
+        'collections',
+        'qr_token',
+        'is_active',
+        'is_expired',
+        'access_policy'
+      ];
+      return !('password_hash' in data)
+        && hasOnlyFields(data, allowed)
+        && hasAllFields(data, required)
+        && isValidToken(qrToken)
+        && data.qr_token == qrToken
+        && isValidId(data.studio_id)
+        && isValidString(data.studio_name, 1, 120)
+        && isValidHexColor(data.studio_brand_color)
+        && isOptionalUrl(data, 'studio_logo_url')
+        && isValidId(data.event_id)
+        && isValidString(data.event_name, 1, 160)
+        && isValidString(data.event_type, 1, 80)
+        && isValidEventDateString(data.event_date)
+        && isValidString(data.venue, 1, 200)
+        && data.collections is list && data.collections.size() <= 50
+        && data.is_active is bool
+        && data.is_expired is bool
+        && isValidPublicQrAccessPolicy(data.access_policy);
+    }
+
+    function isScopedMediaPath(studioId, eventId, storagePath) {
+      return isValidId(studioId)
+        && isValidId(eventId)
+        && storagePath is string
+        && storagePath.size() <= 512
+        && !storagePath.matches(".*\\.\\..*")
+        && storagePath.matches("^studios/" + studioId + "/events/" + eventId + "/.+");
+    }
+
+    function isValidMediaAsset(assetId, data) {
+      let allowed = [
+        'id',
+        'studio_id',
+        'event_id',
+        'collection_id',
+        'file_name',
+        'content_type',
+        'size_bytes',
+        'checksum_sha256',
+        'storage_path',
+        'download_url',
+        'thumbnail_url',
+        'status',
+        'processing_error',
+        'ai_job_id',
+        'width',
+        'height',
+        'captured_at',
+        'uploaded_by_user_id',
+        'uploaded_by_name',
+        'created_at',
+        'updated_at'
+      ];
+      let required = [
+        'id',
+        'studio_id',
+        'event_id',
+        'collection_id',
+        'file_name',
+        'content_type',
+        'size_bytes',
+        'storage_path',
+        'status',
+        'uploaded_by_user_id',
+        'uploaded_by_name',
+        'created_at',
+        'updated_at'
+      ];
+      return hasOnlyFields(data, allowed)
+        && hasAllFields(data, required)
+        && isValidId(assetId)
+        && data.id == assetId
+        && isValidId(data.studio_id)
+        && isValidId(data.event_id)
+        && isValidId(data.collection_id)
+        && isValidString(data.file_name, 1, 255)
+        && data.content_type in validImageContentTypes()
+        && isValidIntInRange(data.size_bytes, 1, 52428800)
+        && (!('checksum_sha256' in data)
+            || (data.checksum_sha256 is string && data.checksum_sha256.matches("^[a-fA-F0-9]{64}$")))
+        && isScopedMediaPath(data.studio_id, data.event_id, data.storage_path)
+        && isOptionalUrl(data, 'download_url')
+        && isOptionalUrl(data, 'thumbnail_url')
+        && data.status in validMediaStatuses()
+        && isOptionalString(data, 'processing_error', 0, 1000)
+        && isOptionalId(data, 'ai_job_id')
+        && isOptionalIntInRange(data, 'width', 1, 100000)
+        && isOptionalIntInRange(data, 'height', 1, 100000)
+        && isOptionalIsoDateString(data, 'captured_at')
+        && isValidId(data.uploaded_by_user_id)
+        && isValidString(data.uploaded_by_name, 1, 120)
+        && isValidIsoDateString(data.created_at)
+        && isValidIsoDateString(data.updated_at);
+    }
+
+    function isValidConsentRecord(consentId, data) {
+      let required = [
+        'id',
+        'studio_id',
+        'event_id',
+        'qr_token',
+        'guest_session_id',
+        'purpose',
+        'consent_given',
+        'retention_days',
+        'policy_version',
+        'created_at'
+      ];
+      return hasOnlyFields(data, required)
+        && hasAllFields(data, required)
+        && isValidId(consentId)
+        && data.id == consentId
+        && isValidId(data.studio_id)
+        && isValidId(data.event_id)
+        && isValidToken(data.qr_token)
+        && isValidToken(data.guest_session_id)
+        && data.purpose == 'face_matching'
+        && data.consent_given is bool
+        && isValidIntInRange(data.retention_days, 1, 365)
+        && isValidString(data.policy_version, 1, 40)
+        && isValidIsoDateString(data.created_at);
+    }
+
+    function hasActiveMatchingQrPreview(data) {
+      let previewPath = /databases/$(database)/documents/event_qr_previews/$(data.qr_token);
+      return exists(previewPath)
+        && get(previewPath).data.is_active == true
+        && get(previewPath).data.studio_id == data.studio_id
+        && get(previewPath).data.event_id == data.event_id;
+    }
+
+    function isValidAuditLog(logId, data) {
+      let allowed = [
+        'id',
+        'studio_id',
+        'event_id',
+        'actor_user_id',
+        'actor_name',
+        'action',
+        'target_type',
+        'target_id',
+        'metadata',
+        'created_at'
+      ];
+      let required = [
+        'id',
+        'studio_id',
+        'actor_user_id',
+        'actor_name',
+        'action',
+        'target_type',
+        'target_id',
+        'created_at'
+      ];
+      return hasOnlyFields(data, allowed)
+        && hasAllFields(data, required)
+        && isValidId(logId)
+        && data.id == logId
+        && isValidId(data.studio_id)
+        && isOptionalId(data, 'event_id')
+        && isValidId(data.actor_user_id)
+        && isValidString(data.actor_name, 1, 120)
+        && data.action in validAuditActions()
+        && isValidString(data.target_type, 1, 60)
+        && isValidString(data.target_id, 1, 128)
+        && (!('metadata' in data) || (data.metadata is map && data.metadata.size() <= 20))
+        && isValidIsoDateString(data.created_at);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. User profiles (contains PII — owner-only access, no client delete)
+    match /users/{userId} {
+      allow read: if isAuthenticated() && request.auth.uid == userId;
+
+      allow create: if isAuthenticated()
+        && request.auth.uid == userId
+        && isValidUserProfile(userId, request.resource.data);
+
+      allow update: if isAuthenticated()
+        && request.auth.uid == userId
+        && isValidUserProfile(userId, request.resource.data)
+        && areImmutableFieldsUnchanged(['id', 'created_at']);
+
+      allow delete: if false;
+    }
+
+    // 2. Globally unique studio URL slugs (exact-get availability check only)
+    match /studio_slugs/{slug} {
+      allow get: if isAuthenticated();
+      allow list: if false;
+
+      allow create: if isAuthenticated()
+        && !exists(/databases/$(database)/documents/studio_slugs/$(slug))
+        && isValidStudioSlug(slug, request.resource.data)
+        && request.resource.data.owner_user_id == request.auth.uid;
+
+      allow update, delete: if false;
+    }
+
+    // 3. Studios (tenant roots — discovered via user's memberships query, no list)
+    match /studios/{studioId} {
+      allow get: if isActiveMember(studioId);
+      allow list: if false;
+
+      allow create: if isAuthenticated()
+        && isValidStudio(studioId, request.resource.data)
+        && request.resource.data.owner_user_id == request.auth.uid;
+
+      allow update: if hasPermission(studioId, 'studio:manage')
+        && isValidStudio(studioId, request.resource.data)
+        && areImmutableFieldsUnchanged(['id', 'owner_user_id', 'created_at']);
+
+      allow delete: if false;
+    }
+
+    // 4. Studio memberships (deterministic ID: `${studio_id}_${user_id}`)
+    match /memberships/{membershipId} {
+      allow read: if isAuthenticated()
+        && (
+          resource.data.user_id == request.auth.uid
+          || isActiveMember(resource.data.studio_id)
+        );
+
+      // Only the studio creator may bootstrap their own initial owner membership
+      allow create: if isAuthenticated()
+        && isValidMembership(membershipId, request.resource.data)
+        && membershipId == request.resource.data.studio_id + '_' + request.auth.uid
+        && request.resource.data.user_id == request.auth.uid
+        && request.resource.data.role == 'owner'
+        && request.resource.data.status == 'active'
+        && isStudioCreator(request.resource.data.studio_id);
+
+      // Only active team managers can update memberships; owner protection &
+      // privilege-escalation guards prevent non-owners from modifying or
+      // granting the 'owner' role or 'studio:billing' permission.
+      allow update: if hasPermission(resource.data.studio_id, 'team:manage')
+        && isValidMembership(membershipId, request.resource.data)
+        && areImmutableFieldsUnchanged(['id', 'studio_id', 'user_id', 'created_at'])
+        && (resource.data.role != 'owner' || isStudioOwner(resource.data.studio_id))
+        && (request.resource.data.role != 'owner' || isStudioOwner(resource.data.studio_id))
+        && (
+          !('studio:billing' in request.resource.data.permissions)
+          || isStudioOwner(resource.data.studio_id)
+        )
+        && (
+          request.resource.data.user_id != request.auth.uid
+          || areImmutableFieldsUnchanged(['role', 'permissions', 'status'])
+          || isStudioOwner(resource.data.studio_id)
+        );
+
+      allow delete: if false;
+    }
+
+    // 5. Team invitations (team:manage only; owner invites prohibited)
+    match /invitations/{invitationId} {
+      allow read: if hasPermission(resource.data.studio_id, 'team:manage');
+
+      allow create: if hasPermission(request.resource.data.studio_id, 'team:manage')
+        && isValidInvitation(invitationId, request.resource.data)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.invited_by_user_id == request.auth.uid
+        && (
+          !('studio:billing' in request.resource.data.permissions)
+          || isStudioOwner(request.resource.data.studio_id)
+        );
+
+      allow update: if hasPermission(resource.data.studio_id, 'team:manage')
+        && isValidInvitation(invitationId, request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'id',
+          'studio_id',
+          'email',
+          'invited_by_user_id',
+          'token',
+          'created_at'
+        ])
+        && (
+          resource.data.status == request.resource.data.status
+          || (
+            resource.data.status == 'pending'
+            && request.resource.data.status in ['accepted', 'revoked', 'expired']
+          )
+        )
+        && (
+          !('studio:billing' in request.resource.data.permissions)
+          || isStudioOwner(resource.data.studio_id)
+        );
+
+      allow delete: if false;
+    }
+
+    // 6. Events (RBAC scoped by events:read_all vs events:read_assigned)
+    match /events/{eventId} {
+      allow read: if isActiveMember(resource.data.studio_id)
+        && (
+          hasPermission(resource.data.studio_id, 'events:read_all')
+          || (
+            hasPermission(resource.data.studio_id, 'events:read_assigned')
+            && request.auth.uid in resource.data.assigned_user_ids
+          )
+        );
+
+      allow create: if hasPermission(request.resource.data.studio_id, 'events:create')
+        && isValidEvent(eventId, request.resource.data)
+        && request.resource.data.created_by_user_id == request.auth.uid
+        && request.resource.data.media_count == 0
+        && request.resource.data.storage_bytes_used == 0;
+
+      allow update: if hasPermission(resource.data.studio_id, 'events:update')
+        && (
+          hasPermission(resource.data.studio_id, 'events:read_all')
+          || (
+            hasPermission(resource.data.studio_id, 'events:read_assigned')
+            && request.auth.uid in resource.data.assigned_user_ids
+          )
+        )
+        && isValidEvent(eventId, request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'id',
+          'studio_id',
+          'created_by_user_id',
+          'created_at'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // 7. Private Event QR records (contains password_hash — NEVER public)
+    match /event_qrs/{qrToken} {
+      allow read: if isActiveMember(resource.data.studio_id)
+        && (
+          hasPermission(resource.data.studio_id, 'qr:manage')
+          || hasPermission(resource.data.studio_id, 'events:read_all')
+          || hasPermission(resource.data.studio_id, 'events:read_assigned')
+        );
+
+      allow create: if hasPermission(request.resource.data.studio_id, 'qr:manage')
+        && isValidEventQr(qrToken, request.resource.data)
+        && request.resource.data.created_by_user_id == request.auth.uid
+        && request.resource.data.scan_count == 0;
+
+      allow update: if hasPermission(resource.data.studio_id, 'qr:manage')
+        && isValidEventQr(qrToken, request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'id',
+          'studio_id',
+          'event_id',
+          'token',
+          'created_by_user_id',
+          'created_at'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // 8. Public Event QR previews (exact-get PUBLIC by unguessable token; NO list, NO PII, NO password_hash)
+    match /event_qr_previews/{qrToken} {
+      allow get: if true;
+      allow list: if false;
+
+      allow create: if hasPermission(request.resource.data.studio_id, 'qr:manage')
+        && isValidEventQrPreview(qrToken, request.resource.data);
+
+      allow update: if hasPermission(resource.data.studio_id, 'qr:manage')
+        && isValidEventQrPreview(qrToken, request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'studio_id',
+          'event_id',
+          'qr_token'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // 9. Event media assets (private tenant- & event-scoped metadata)
+    match /media_assets/{assetId} {
+      allow read: if isActiveMember(resource.data.studio_id)
+        && (
+          hasPermission(resource.data.studio_id, 'events:read_all')
+          || hasPermission(resource.data.studio_id, 'events:read_assigned')
+        );
+
+      allow create: if hasPermission(request.resource.data.studio_id, 'media:upload')
+        && isValidMediaAsset(assetId, request.resource.data)
+        && request.resource.data.uploaded_by_user_id == request.auth.uid;
+
+      allow update: if (
+          hasPermission(resource.data.studio_id, 'media:upload')
+          || hasPermission(resource.data.studio_id, 'media:edit')
+        )
+        && isValidMediaAsset(assetId, request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'id',
+          'studio_id',
+          'event_id',
+          'storage_path',
+          'uploaded_by_user_id',
+          'created_at'
+        ]);
+
+      allow delete: if hasPermission(resource.data.studio_id, 'media:delete');
+    }
+
+    // 10. Event-scoped biometric consent records (public create tied to active QR preview)
+    match /consent_records/{consentId} {
+      allow read: if isActiveMember(resource.data.studio_id)
+        && (
+          hasPermission(resource.data.studio_id, 'audit:view')
+          || hasPermission(resource.data.studio_id, 'studio:manage')
+        );
+
+      allow create: if isValidConsentRecord(consentId, request.resource.data)
+        && hasActiveMatchingQrPreview(request.resource.data);
+
+      allow update, delete: if false;
+    }
+
+    // 11. Append-only audit logs
+    match /audit_logs/{logId} {
+      allow read: if hasPermission(resource.data.studio_id, 'audit:view');
+
+      allow create: if isActiveMember(request.resource.data.studio_id)
+        && isValidAuditLog(logId, request.resource.data)
+        && request.resource.data.actor_user_id == request.auth.uid;
+
+      allow update, delete: if false;
+    }
+
+    // 12. Default catch-all deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,275 @@
+/**
+ * Normalized, database-agnostic domain types aligned with Section 8 of the
+ * LensFlow Product Architecture Blueprint.
+ *
+ * Design rules for effortless future migration from Firebase -> PostgreSQL/Cloud DB:
+ * - Every studio-owned record carries `studio_id`.
+ * - Every event-owned record carries `event_id`.
+ * - All primary/foreign keys are string UUIDs (no Firestore DocumentReferences).
+ * - All timestamps are ISO-8601 UTC strings (no Firestore Timestamp objects).
+ * - Flat relational table shapes (easy 1:1 ETL export to SQL tables).
+ */
+
+export type StudioRole =
+  | "owner"
+  | "studio_admin"
+  | "photographer"
+  | "editor"
+  | "album_designer"
+  | "client_manager"
+  | "finance_readonly";
+
+export type Permission =
+  | "studio:manage"
+  | "studio:billing"
+  | "team:manage"
+  | "events:create"
+  | "events:read_all"
+  | "events:read_assigned"
+  | "events:update"
+  | "qr:manage"
+  | "media:upload"
+  | "media:edit"
+  | "media:delete"
+  | "ai:review"
+  | "galleries:publish"
+  | "albums:design"
+  | "clients:manage"
+  | "reports:view"
+  | "audit:view";
+
+export type EventStatus =
+  | "planning"
+  | "uploading"
+  | "processing"
+  | "gallery_published"
+  | "album_review"
+  | "delivered"
+  | "archived";
+
+export type MediaProcessingStatus =
+  | "queued"
+  | "processing"
+  | "ready"
+  | "failed"
+  | "retrying";
+
+export type GuestAccessMode = "open" | "password" | "otp" | "invite_only";
+
+export type MembershipStatus = "active" | "invited" | "suspended";
+
+export type InvitationStatus = "pending" | "accepted" | "revoked" | "expired";
+
+export interface UserProfile {
+  id: string; // matches auth uid
+  email: string;
+  phone?: string;
+  display_name: string;
+  photo_url?: string;
+  email_verified: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Studio {
+  id: string;
+  name: string;
+  slug: string; // globally unique URL slug
+  logo_url?: string;
+  brand_color: string;
+  contact_email: string;
+  contact_phone?: string;
+  address?: string;
+  country: string;
+  currency: string;
+  timezone: string;
+  owner_user_id: string;
+  default_guest_access_mode: GuestAccessMode;
+  default_download_allowed: boolean;
+  default_watermark_enabled: boolean;
+  notification_email_enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StudioMembership {
+  id: string; // `${studio_id}_${user_id}` or UUID
+  studio_id: string;
+  user_id: string;
+  user_email: string;
+  user_name: string;
+  role: StudioRole;
+  permissions: Permission[];
+  status: MembershipStatus;
+  invited_by_user_id?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Invitation {
+  id: string;
+  studio_id: string;
+  studio_name: string;
+  email: string;
+  role: StudioRole;
+  permissions: Permission[];
+  token: string;
+  status: InvitationStatus;
+  invited_by_user_id: string;
+  expires_at: string;
+  created_at: string;
+}
+
+export interface EventCollection {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string;
+  sort_order: number;
+}
+
+export interface EventMember {
+  user_id: string;
+  user_name: string;
+  user_email: string;
+  role: StudioRole;
+  assigned_at: string;
+}
+
+export interface EventRecord {
+  id: string;
+  studio_id: string;
+  name: string;
+  event_type: string;
+  event_date: string; // YYYY-MM-DD or ISO datetime
+  venue: string;
+  client_name: string;
+  client_email?: string;
+  client_phone?: string;
+  description?: string;
+  status: EventStatus;
+  collections: EventCollection[];
+  assigned_members: EventMember[];
+  assigned_user_ids: string[]; // flat index array for fast permission queries
+  media_count: number;
+  storage_bytes_used: number;
+  cover_image_url?: string;
+  created_by_user_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface QrAccessPolicy {
+  mode: GuestAccessMode;
+  password_hash?: string; // SHA-256 salted hash for optional password mode
+  password_hint?: string;
+  allow_selfie_matching: boolean;
+  allow_manual_browsing: boolean;
+  allow_downloads: boolean;
+  allow_sharing: boolean;
+  allow_favourites: boolean;
+  consent_retention_days: number;
+  custom_branding_note?: string;
+}
+
+export interface EventQR {
+  id: string;
+  studio_id: string;
+  event_id: string;
+  token: string; // unguessable random token used in /g/[token]
+  is_active: boolean;
+  revoked_at?: string;
+  revoked_by_user_id?: string;
+  expires_at?: string;
+  access_policy: QrAccessPolicy;
+  scan_count: number;
+  created_by_user_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MediaAsset {
+  id: string;
+  studio_id: string;
+  event_id: string;
+  collection_id: string;
+  file_name: string;
+  content_type: string;
+  size_bytes: number;
+  checksum_sha256?: string;
+  storage_path: string; // private path: studios/{studio_id}/events/{event_id}/{collection_id}/{asset_id}-{name}
+  download_url?: string; // short-lived/authorized URL resolved when allowed
+  thumbnail_url?: string;
+  status: MediaProcessingStatus;
+  processing_error?: string;
+  ai_job_id?: string;
+  width?: number;
+  height?: number;
+  captured_at?: string;
+  uploaded_by_user_id: string;
+  uploaded_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConsentRecord {
+  id: string;
+  studio_id: string;
+  event_id: string;
+  qr_token: string;
+  guest_session_id: string;
+  purpose: "face_matching";
+  consent_given: boolean;
+  retention_days: number;
+  policy_version: string;
+  withdrawn_at?: string;
+  created_at: string;
+}
+
+export type AuditAction =
+  | "studio.created"
+  | "studio.updated"
+  | "team.invited"
+  | "team.role_updated"
+  | "event.created"
+  | "event.updated"
+  | "event.status_changed"
+  | "qr.created"
+  | "qr.regenerated"
+  | "qr.revoked"
+  | "media.uploaded"
+  | "media.deleted"
+  | "guest.consent_recorded"
+  | "guest.qr_accessed";
+
+export interface AuditLog {
+  id: string;
+  studio_id: string;
+  event_id?: string;
+  actor_user_id: string;
+  actor_name: string;
+  action: AuditAction;
+  target_type: string;
+  target_id: string;
+  metadata?: Record<string, string | number | boolean | null>;
+  created_at: string;
+}
+
+export interface EventPublicPreview {
+  studio_id: string;
+  studio_name: string;
+  studio_brand_color: string;
+  studio_logo_url?: string;
+  event_id: string;
+  event_name: string;
+  event_type: string;
+  event_date: string;
+  venue: string;
+  collections: EventCollection[];
+  qr_token: string;
+  is_active: boolean;
+  is_expired: boolean;
+  access_policy: Omit<QrAccessPolicy, "password_hash"> & {
+    requires_password: boolean;
+  };
+}

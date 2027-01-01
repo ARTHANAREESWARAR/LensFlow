@@ -1,0 +1,54 @@
+rules_version = '2';
+
+// LensFlow Private Media Storage Rules
+// All media is strictly tenant- and event-scoped under:
+//   studios/{studioId}/events/{eventId}/{collectionId}/{fileName}
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function memberPath(studioId) {
+      return /databases/(default)/documents/memberships/$(studioId + '_' + request.auth.uid);
+    }
+
+    function isActiveMember(studioId) {
+      return isSignedIn()
+        && firestore.exists(memberPath(studioId))
+        && firestore.get(memberPath(studioId)).data.status == 'active';
+    }
+
+    function hasPermission(studioId, perm) {
+      return isActiveMember(studioId)
+        && perm in firestore.get(memberPath(studioId)).data.permissions;
+    }
+
+    function isAllowedImage() {
+      return request.resource.contentType.matches('image/(jpeg|png|webp|heic|heif|tiff)')
+        && request.resource.size > 0
+        && request.resource.size <= 50 * 1024 * 1024;
+    }
+
+    // Event media assets (private — authorized studio members only)
+    match /studios/{studioId}/events/{eventId}/{collectionId}/{fileName} {
+      allow read: if isActiveMember(studioId);
+      allow write: if hasPermission(studioId, 'media:upload') && isAllowedImage();
+      allow delete: if hasPermission(studioId, 'media:delete');
+    }
+
+    // Studio branding assets (logo)
+    match /studios/{studioId}/branding/{fileName} {
+      allow read: if isActiveMember(studioId);
+      allow write: if hasPermission(studioId, 'studio:manage')
+        && request.resource.contentType.matches('image/(jpeg|png|webp|svg\\+xml)')
+        && request.resource.size <= 5 * 1024 * 1024;
+      allow delete: if hasPermission(studioId, 'studio:manage');
+    }
+
+    // Deny everything else by default
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

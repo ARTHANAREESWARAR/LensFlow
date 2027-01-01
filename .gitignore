@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js
+web/.next/
+web/out/
+web/build/
+web/.local-storage/
+web/tsconfig.tsbuildinfo
+
+# Python
+ai-worker/.venv/
+ai-worker/__pycache__/
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Env & secrets
+.env
+.env.local
+.env.*.local
+*.service-account*.json
+serviceAccountKey*.json
+
+# Firebase
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+
+# Misc
+.DS_Store
+*.log

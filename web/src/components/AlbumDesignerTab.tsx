@@ -587,24 +587,9 @@ export function AlbumDesignerTab({
     setBookViewIndex(Math.max(1, Math.min(idx + 1, next.length)));
   };
 
-  if (loading) {
-    return (
-      <Card className="mt-6 p-10 text-center text-sm text-slate-500">
-        Asking AI for templates suitable for &ldquo;{event.name}&rdquo;...
-      </Card>
-    );
-  }
-
-  const activeTemplate = resolveTemplateSpec(
-    album?.template_id ?? selectedTemplate
-  );
-  const activeSpread = album?.spreads[activeSpreadIdx];
-  const coverAsset = album?.cover_media_asset_id
-    ? mediaById.get(album.cover_media_asset_id)
-    : media[0];
-
   // AI ranks all 28 Pro backgrounds against the ACTUAL pixels of user's selected photos
   // and returns ONLY the TOP 6 best-matching styles (hiding the other 22!).
+  // Kept strictly above early returns to satisfy React Rules of Hooks.
   const aiMatchedStyles = useMemo(() => {
     const mood: PhotoMoodAnalysis = photoMood ?? {
       sampledCount: 0,
@@ -624,6 +609,22 @@ export function AlbumDesignerTab({
     };
     return matchBestStylesForPhotos(mood, aiMatch.category, 6);
   }, [photoMood, aiMatch.category]);
+
+  if (loading) {
+    return (
+      <Card className="mt-6 p-10 text-center text-sm text-slate-500">
+        Asking AI for templates suitable for &ldquo;{event.name}&rdquo;...
+      </Card>
+    );
+  }
+
+  const activeTemplate = resolveTemplateSpec(
+    album?.template_id ?? selectedTemplate
+  );
+  const activeSpread = album?.spreads[activeSpreadIdx];
+  const coverAsset = album?.cover_media_asset_id
+    ? mediaById.get(album.cover_media_asset_id)
+    : media[0];
 
   return (
     <div className="mt-6 space-y-6">

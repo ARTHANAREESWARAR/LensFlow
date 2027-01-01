@@ -162,8 +162,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Animated Navigation */}
         <nav className="flex-1 space-y-1 p-3">
           {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+            const cleanPath = pathname.replace(/\/$/, "") || "/";
             const active =
-              pathname === href || (href !== "/dashboard" && pathname.startsWith(href));
+              cleanPath === href ||
+              (href !== "/dashboard" && cleanPath.startsWith(href));
             return (
               <Link
                 key={href}

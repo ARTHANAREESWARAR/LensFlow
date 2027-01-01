@@ -268,8 +268,8 @@ rules_version = '2';
 //     - studio_id: string (required, immutable, valid ID)
 //     - event_id: string (required, immutable, valid ID)
 //     - title: string (required, 1..160 chars)
-//     - album_size: enum ('12x12'|'12x18'|'10x15'|'8x12')
-//     - template_id: enum ('royal_heritage'|'minimal_editorial'|'obsidian_luxury'|'pastel_story')
+//     - album_size: enum ('12x36'|'12x24'|'12x18'|'12x12'|'10x15'|'8x12')
+//     - template_id: string (required, matches ^[a-z0-9_]{2,64}$)
 //     - cover_media_asset_id: string (optional, valid ID)
 //     - cover_reason: string (optional, <= 500 chars)
 //     - spreads: list<map> (required, <= 60 items)
@@ -1378,13 +1378,9 @@ service cloud.firestore {
         && isValidId(data.studio_id)
         && isValidId(data.event_id)
         && isValidString(data.title, 1, 160)
-        && data.album_size in ['12x12', '12x18', '10x15', '8x12']
-        && data.template_id in [
-          'royal_heritage',
-          'minimal_editorial',
-          'obsidian_luxury',
-          'pastel_story'
-        ]
+        && data.album_size in ['12x36', '12x24', '12x18', '12x12', '10x15', '8x12']
+        && data.template_id is string
+        && data.template_id.matches('^[a-z0-9_]{2,64}$')
         && isOptionalId(data, 'cover_media_asset_id')
         && isOptionalString(data, 'cover_reason', 0, 500)
         && data.spreads is list && data.spreads.size() <= 60

@@ -343,18 +343,15 @@ export interface MatchReport {
 }
 
 // ============================================================
-// Stage 4: AI Album Design Engine
+// Stage 4: AI Album Design Engine (54 Templates × 30 Slides)
 // ============================================================
 
-export type AlbumSize = "12x12" | "12x18" | "10x15" | "8x12";
+export type AlbumSize = "12x36" | "12x24" | "12x18" | "12x12" | "10x15" | "8x12";
 
-export type AlbumTemplateId =
-  | "royal_heritage"
-  | "minimal_editorial"
-  | "obsidian_luxury"
-  | "pastel_story";
+export type AlbumTemplateId = string;
 
 export type SpreadLayoutType =
+  | "mosaic"
   | "full_bleed"
   | "editorial_arch"
   | "magazine_overlap"
@@ -373,6 +370,8 @@ export interface AlbumSpread {
   title: string;
   caption?: string;
   layout: SpreadLayoutType;
+  mosaic_id?: string;
+  show_caption_ribbon?: boolean;
   media_asset_ids: string[];
   background_hex?: string;
 }

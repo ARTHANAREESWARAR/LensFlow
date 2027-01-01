@@ -11,89 +11,98 @@ import type {
   SpreadLayoutType,
 } from "@/lib/domain/types";
 import { generateId, nowIso } from "@/lib/utils";
+import {
+  ALBUM_CATEGORIES,
+  FULL_ALBUM_TEMPLATES,
+  FULL_ALBUM_TEMPLATES_BY_ID,
+  MOSAIC_BLUEPRINTS,
+  getMosaicBlueprint,
+  getTemplateSpec,
+  type AlbumCategory,
+  type AlbumTemplateSpec,
+  type DecorationStyle,
+  type MosaicSlot,
+} from "./templates";
 
-export interface AlbumTemplate {
-  id: AlbumTemplateId;
-  name: string;
-  tagline: string;
-  bgHex: string;
-  cardBgHex: string;
-  textHex: string;
-  mutedTextHex: string;
-  accentHex: string;
-  borderHex: string;
-  paddingPx: number;
-  bestFor: string[];
-  previewSwatch: string;
+export {
+  ALBUM_CATEGORIES,
+  FULL_ALBUM_TEMPLATES,
+  FULL_ALBUM_TEMPLATES_BY_ID,
+  MOSAIC_BLUEPRINTS,
+  getMosaicBlueprint,
+  getTemplateSpec,
+};
+export type { AlbumCategory, AlbumTemplateSpec, DecorationStyle, MosaicSlot };
+
+/**
+ * Legacy ID aliases so any albums saved with Stage 4 v1 template IDs still load
+ * seamlessly onto matching panoramic Karizma templates.
+ */
+const LEGACY_TEMPLATE_ALIASES: Record<string, string> = {
+  royal_heritage: "wed_royal_maroon",
+  minimal_editorial: "eng_paris_minimal",
+  obsidian_luxury: "wed_sangeet_glam",
+  pastel_story: "eng_sunset_romance",
+};
+
+export function resolveTemplateSpec(templateId: string): AlbumTemplateSpec {
+  const mapped = LEGACY_TEMPLATE_ALIASES[templateId] ?? templateId;
+  return getTemplateSpec(mapped);
 }
 
-export const ALBUM_TEMPLATES: Record<AlbumTemplateId, AlbumTemplate> = {
-  royal_heritage: {
-    id: "royal_heritage",
-    name: "Royal Heritage",
-    tagline: "Warm ivory cotton spreads with classic champagne gold framing.",
-    bgHex: "#FAF6F0",
-    cardBgHex: "#FFFFFF",
-    textHex: "#2C221E",
-    mutedTextHex: "#7A6A5E",
-    accentHex: "#B8893D",
-    borderHex: "#E7DAC6",
-    paddingPx: 22,
-    bestFor: ["Wedding", "Engagement", "Traditional"],
-    previewSwatch: "from-[#faf6f0] via-[#e7dac6] to-[#b8893d]",
-  },
-  minimal_editorial: {
-    id: "minimal_editorial",
-    name: "Minimal Editorial",
-    tagline: "Crisp museum-white gallery spreads with generous breathing room.",
-    bgHex: "#FFFFFF",
-    cardBgHex: "#F8FAFC",
-    textHex: "#0F172A",
-    mutedTextHex: "#64748B",
-    accentHex: "#4F46E5",
-    borderHex: "#E2E8F0",
-    paddingPx: 28,
-    bestFor: ["Portrait", "Corporate", "Wedding", "Other"],
-    previewSwatch: "from-white via-slate-200 to-indigo-500",
-  },
-  obsidian_luxury: {
-    id: "obsidian_luxury",
-    name: "Obsidian Luxury",
-    tagline: "Dramatic matte charcoal pages built for evening receptions & fairy lights.",
-    bgHex: "#0D1117",
-    cardBgHex: "#161B22",
-    textHex: "#F8FAFC",
-    mutedTextHex: "#94A3B8",
-    accentHex: "#F59E0B",
-    borderHex: "#2A3240",
-    paddingPx: 20,
-    bestFor: ["Reception", "Corporate", "Party"],
-    previewSwatch: "from-[#0d1117] via-[#1f2937] to-amber-500",
-  },
-  pastel_story: {
-    id: "pastel_story",
-    name: "Pastel Story",
-    tagline: "Soft linen blush warmth tailored for candid & family storytelling.",
-    bgHex: "#FDF4F5",
-    cardBgHex: "#FFFFFF",
-    textHex: "#3B1F2B",
-    mutedTextHex: "#8A6272",
-    accentHex: "#E11D48",
-    borderHex: "#F3DCE1",
-    paddingPx: 24,
-    bestFor: ["Birthday", "Engagement", "Wedding", "Portrait"],
-    previewSwatch: "from-[#fdf4f5] via-[#f3dce1] to-rose-400",
-  },
-};
+/**
+ * Compatibility view for components expecting a Record keyed by template ID.
+ */
+export const ALBUM_TEMPLATES: Record<string, AlbumTemplateSpec> = new Proxy(
+  FULL_ALBUM_TEMPLATES_BY_ID,
+  {
+    get(target, prop: string) {
+      if (typeof prop !== "string") return undefined;
+      return target[prop] ?? resolveTemplateSpec(prop);
+    },
+  }
+);
 
 export const ALBUM_SIZE_SPECS: Record<
   AlbumSize,
   { label: string; widthIn: number; heightIn: number; bleedIn: number }
 > = {
-  "12x12": { label: "12×12 in Square (Classic)", widthIn: 12, heightIn: 12, bleedIn: 0.25 },
-  "12x18": { label: "12×18 in Layflat (Royal)", widthIn: 18, heightIn: 12, bleedIn: 0.25 },
-  "10x15": { label: "10×15 in Classic", widthIn: 15, heightIn: 10, bleedIn: 0.25 },
-  "8x12": { label: "8×12 in Compact", widthIn: 12, heightIn: 8, bleedIn: 0.2 },
+  "12x36": {
+    label: "12×36 in Karizma Panoramic",
+    widthIn: 36,
+    heightIn: 12,
+    bleedIn: 0.25,
+  },
+  "12x24": {
+    label: "12×24 in Flush Layflat",
+    widthIn: 24,
+    heightIn: 12,
+    bleedIn: 0.25,
+  },
+  "12x18": {
+    label: "12×18 in Layflat (Royal)",
+    widthIn: 18,
+    heightIn: 12,
+    bleedIn: 0.25,
+  },
+  "12x12": {
+    label: "12×12 in Square (Classic)",
+    widthIn: 12,
+    heightIn: 12,
+    bleedIn: 0.25,
+  },
+  "10x15": {
+    label: "10×15 in Classic",
+    widthIn: 15,
+    heightIn: 10,
+    bleedIn: 0.25,
+  },
+  "8x12": {
+    label: "8×12 in Compact",
+    widthIn: 12,
+    heightIn: 8,
+    bleedIn: 0.2,
+  },
 };
 
 const SCENE_STORY_ORDER: Record<SceneCategory, number> = {
@@ -107,9 +116,67 @@ const SCENE_STORY_ORDER: Record<SceneCategory, number> = {
 };
 
 export interface TemplateRecommendation {
-  template: AlbumTemplate;
+  template: AlbumTemplateSpec;
   score: number;
   reason: string;
+}
+
+function matchesEventCategory(eventType: string, category: AlbumCategory): boolean {
+  const lower = eventType.toLowerCase();
+  if (category === "Wedding") {
+    return (
+      lower.includes("wedding") ||
+      lower.includes("marriage") ||
+      lower.includes("nikah") ||
+      lower.includes("muhurth") ||
+      lower.includes("reception") ||
+      lower.includes("sangeet") ||
+      lower.includes("haldi")
+    );
+  }
+  if (category === "Engagement") {
+    return (
+      lower.includes("engage") ||
+      lower.includes("ring") ||
+      lower.includes("pre-wed") ||
+      lower.includes("prewed") ||
+      lower.includes("couple")
+    );
+  }
+  if (category === "Baby Shower") {
+    return (
+      lower.includes("baby") ||
+      lower.includes("shower") ||
+      lower.includes("matern") ||
+      lower.includes("naming") ||
+      lower.includes("cradle")
+    );
+  }
+  if (category === "Birthday") {
+    return lower.includes("birth") || lower.includes("bday") || lower.includes("party");
+  }
+  if (category === "Anniversary") {
+    return lower.includes("anniv") || lower.includes("jubilee");
+  }
+  if (category === "Graduation") {
+    return (
+      lower.includes("grad") ||
+      lower.includes("convoc") ||
+      lower.includes("corporate") ||
+      lower.includes("summit") ||
+      lower.includes("award")
+    );
+  }
+  return lower.includes("special") || lower.includes("family") || lower.includes("festival") || lower.includes("house");
+}
+
+function isDarkHex(hex: string): boolean {
+  const clean = hex.replace("#", "");
+  if (clean.length !== 6) return false;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return r * 0.299 + g * 0.587 + b * 0.114 < 110;
 }
 
 export function recommendTemplates(
@@ -122,57 +189,34 @@ export function recommendTemplates(
     : 80;
   const hasReception = aiResults.some((r) => r.suggested_scene === "Reception");
 
-  return Object.values(ALBUM_TEMPLATES)
-    .map((template) => {
-      let score = 70;
-      const reasons: string[] = [];
+  return FULL_ALBUM_TEMPLATES.map((template, index) => {
+    let score = 68;
+    const reasons: string[] = [];
 
-      if (template.bestFor.some((t) => eventType.toLowerCase().includes(t.toLowerCase()))) {
-        score += 18;
-        reasons.push(`Designed for ${eventType} storytelling`);
-      }
-      if (template.id === "obsidian_luxury" && (hasReception || avgExposure < 65)) {
-        score += 10;
-        reasons.push("Rich dark canvas amplifies evening & fairy-light shots");
-      }
-      if (template.id === "minimal_editorial" && photoCount >= 8) {
-        score += 7;
-        reasons.push("Keeps large collections airy & balanced");
-      }
-      if (template.id === "royal_heritage" && eventType.toLowerCase().includes("wedding")) {
-        score += 9;
-        reasons.push("Top choice for Indian wedding layflat albums");
-      }
-      if (reasons.length === 0) {
-        reasons.push(`Balanced typography for ${photoCount} photo(s)`);
-      }
+    if (matchesEventCategory(eventType, template.category)) {
+      score += 22;
+      reasons.push(`Curated for ${template.category}`);
+    }
+    if (isDarkHex(template.bgHex) && (hasReception || avgExposure < 68)) {
+      score += 7;
+      reasons.push("Amplifies evening lights");
+    }
+    if (!isDarkHex(template.bgHex) && template.gutterPx <= 5) {
+      score += 3;
+      reasons.push("Flush-mount panoramic finish");
+    }
+    if (reasons.length === 0) {
+      reasons.push(`30-spread mosaic for ${photoCount} photo(s)`);
+    }
 
-      return {
-        template,
-        score: Math.min(99, score),
-        reason: reasons.join(" · "),
-      };
-    })
-    .sort((a, b) => b.score - a.score);
-}
-
-const BEHANCE_SPREAD_SEQUENCE: SpreadLayoutType[] = [
-  "editorial_arch",
-  "magazine_overlap",
-  "split_monogram",
-  "triptych_story",
-  "film_strip",
-  "full_bleed",
-];
-
-function chooseLayoutForBatch(count: number, index: number): SpreadLayoutType {
-  if (index === 0) return count >= 2 ? "magazine_overlap" : "full_bleed";
-  if (count <= 1) return index % 2 === 1 ? "editorial_arch" : "full_bleed";
-  if (count === 2) return index % 2 === 0 ? "split_monogram" : "editorial_arch";
-  if (count === 3) return index % 2 === 0 ? "triptych_story" : "magazine_overlap";
-  return BEHANCE_SPREAD_SEQUENCE[index % BEHANCE_SPREAD_SEQUENCE.length] === "full_bleed"
-    ? "film_strip"
-    : "film_strip";
+    // Small deterministic tie-breaker favoring rich top variety
+    const tie = (54 - index) * 0.01;
+    return {
+      template,
+      score: Math.min(99, Math.round(score + tie)),
+      reason: reasons.join(" · "),
+    };
+  }).sort((a, b) => b.score - a.score);
 }
 
 /**
@@ -192,6 +236,11 @@ export function extractMonogram(eventName: string): string {
   return eventName.slice(0, 2).toUpperCase() || "LF";
 }
 
+/**
+ * Generates a full 30-slide panoramic mosaic album matching the selected template.
+ * Smoothly cycles photos across all 30 slides if the event has fewer photos than
+ * total mosaic cells (~160 cells), avoiding same-slide duplicates whenever possible.
+ */
 export function generateAlbumDraft(params: {
   studioId: string;
   event: EventRecord;
@@ -202,14 +251,25 @@ export function generateAlbumDraft(params: {
   targetSpreadCount?: number;
   createdByUserId: string;
 }): AlbumProject {
-  const { studioId, event, media, aiResults, templateId, albumSize, createdByUserId } = params;
+  const {
+    studioId,
+    event,
+    media,
+    aiResults,
+    templateId,
+    albumSize,
+    createdByUserId,
+  } = params;
+
+  const tpl = resolveTemplateSpec(templateId);
   const aiById = new Map(aiResults.map((r) => [r.media_asset_id, r]));
 
-  // Exclude items explicitly marked "excluded"
-  const eligible = media.filter((m) => aiById.get(m.id)?.review_status !== "excluded");
+  const eligible = media.filter(
+    (m) => aiById.get(m.id)?.review_status !== "excluded"
+  );
   const pool = eligible.length > 0 ? eligible : media;
 
-  // Pick best cover candidate (highest quality score, fewest flags)
+  // Pick strongest cover photo (highest quality score, fewest flags)
   const rankedForCover = [...pool].sort((a, b) => {
     const ra = aiById.get(a.id);
     const rb = aiById.get(b.id);
@@ -221,66 +281,76 @@ export function generateAlbumDraft(params: {
   const coverAsset = rankedForCover[0];
   const coverAi = coverAsset ? aiById.get(coverAsset.id) : undefined;
   const coverReason = coverAsset
-    ? `Selected for highest quality score (${coverAi?.quality_score ?? 80}/100), clean framing, and ${coverAi?.suggested_scene ?? "event"} mood.`
+    ? `Selected for highest quality score (${coverAi?.quality_score ?? 80}/100), balanced framing, and ${coverAi?.suggested_scene ?? "event"} mood.`
     : undefined;
 
-  // Sequence remaining photos by story arc (Venue -> Portraits -> Ceremony -> Family -> Group -> Candid -> Reception)
+  // Story arc sequencing
   const sequenced = [...pool].sort((a, b) => {
     const sa = SCENE_STORY_ORDER[aiById.get(a.id)?.suggested_scene ?? "Candid"] ?? 6;
     const sb = SCENE_STORY_ORDER[aiById.get(b.id)?.suggested_scene ?? "Candid"] ?? 6;
     if (sa !== sb) return sa - sb;
-    return (aiById.get(b.id)?.quality_score ?? 70) - (aiById.get(a.id)?.quality_score ?? 70);
+    return (
+      (aiById.get(b.id)?.quality_score ?? 70) -
+      (aiById.get(a.id)?.quality_score ?? 70)
+    );
   });
 
-  // Chunk into balanced spreads (never crowded or empty)
-  const spreads: AlbumSpread[] = [];
+  const desiredCount = Math.min(
+    tpl.slides.length,
+    Math.max(1, params.targetSpreadCount ?? tpl.slides.length)
+  );
+  const slidesToBuild = tpl.slides.slice(0, desiredCount);
+
   let cursor = 0;
-  let spreadIdx = 0;
+  const spreads: AlbumSpread[] = slidesToBuild.map((slideSpec, idx) => {
+    const slotCount = slideSpec.slots.length;
+    const pickedIds: string[] = [];
+    const usedOnThisSlide = new Set<string>();
 
-  // Start with a hero full-bleed opener if enough photos
-  const desiredSpreads =
-    params.targetSpreadCount && params.targetSpreadCount > 0
-      ? params.targetSpreadCount
-      : Math.max(1, Math.ceil(sequenced.length / 2));
+    if (sequenced.length > 0) {
+      for (let s = 0; s < slotCount; s++) {
+        // Walk forward picking next unused photo on this spread if pool is big enough
+        let chosen = sequenced[(cursor + s) % sequenced.length];
+        if (sequenced.length >= slotCount) {
+          let guard = 0;
+          while (usedOnThisSlide.has(chosen.id) && guard < sequenced.length) {
+            cursor++;
+            chosen = sequenced[(cursor + s) % sequenced.length];
+            guard++;
+          }
+        }
+        usedOnThisSlide.add(chosen.id);
+        pickedIds.push(chosen.id);
+      }
+      // Advance cursor slightly irregularly so consecutive spreads feel distinct
+      cursor = (cursor + Math.max(1, Math.min(slotCount, sequenced.length - 1))) % sequenced.length;
+    }
 
-  while (cursor < sequenced.length) {
-    const remaining = sequenced.length - cursor;
-    const spreadsLeft = Math.max(1, desiredSpreads - spreads.length);
-    let take = Math.ceil(remaining / spreadsLeft);
-    if (spreadIdx === 0 && remaining >= 3) take = 1; // Hero opening spread
-    take = Math.max(1, Math.min(4, take));
-
-    const chunk = sequenced.slice(cursor, cursor + take);
-    const firstScene = aiById.get(chunk[0].id)?.suggested_scene ?? "Highlights";
-    const layout = chooseLayoutForBatch(chunk.length, spreadIdx);
-
-    spreads.push({
+    return {
       id: generateId(),
-      order: spreadIdx,
-      title:
-        spreadIdx === 0
-          ? `${event.name}`
-          : `${firstScene} · Spread ${spreadIdx + 1}`,
+      order: idx,
+      title: idx === 0 ? event.name : slideSpec.title,
       caption:
-        spreadIdx === 0
+        idx === 0
           ? `${event.event_type} · ${event.venue}`
+          : slideSpec.showCaptionRibbon
+          ? `${tpl.name} · Slide ${String(idx + 1).padStart(2, "0")}`
           : undefined,
-      layout,
-      media_asset_ids: chunk.map((c) => c.id),
-    });
-
-    cursor += chunk.length;
-    spreadIdx++;
-  }
+      layout: "mosaic",
+      mosaic_id: slideSpec.mosaicId,
+      show_caption_ribbon: slideSpec.showCaptionRibbon ?? false,
+      media_asset_ids: pickedIds,
+    };
+  });
 
   const now = nowIso();
   return {
     id: generateId(),
     studio_id: studioId,
     event_id: event.id,
-    title: `${event.name} — Signature Album`,
+    title: `${event.name} — ${tpl.name}`,
     album_size: albumSize,
-    template_id: templateId,
+    template_id: tpl.id,
     cover_media_asset_id: coverAsset?.id,
     cover_reason: coverReason,
     spreads,
@@ -289,8 +359,8 @@ export function generateAlbumDraft(params: {
     version_history: [
       {
         version: 1,
-        label: "AI initial draft",
-        template_id: templateId,
+        label: `AI draft (${tpl.name} · ${spreads.length} slides)`,
+        template_id: tpl.id,
         spread_count: spreads.length,
         saved_at: now,
       },
@@ -302,7 +372,52 @@ export function generateAlbumDraft(params: {
 }
 
 /**
- * Applies natural-language designer instructions to the active spread or album.
+ * Re-skins an existing album's 30 slides to a newly picked template's mosaic blueprint
+ * order while keeping the event's photos intact.
+ */
+export function switchAlbumTemplate(
+  album: AlbumProject,
+  newTemplateId: AlbumTemplateId,
+  media: MediaAsset[]
+): AlbumProject {
+  const tpl = resolveTemplateSpec(newTemplateId);
+  const pool = media.map((m) => m.id);
+  const targetLen = Math.max(album.spreads.length, tpl.slides.length);
+
+  const spreads: AlbumSpread[] = [];
+  for (let i = 0; i < Math.min(30, targetLen); i++) {
+    const existing = album.spreads[i];
+    const slideSpec = tpl.slides[i % tpl.slides.length];
+    const needed = slideSpec.slots.length;
+    const baseIds = existing?.media_asset_ids ?? [];
+    const filled: string[] = [...baseIds.slice(0, needed)];
+    let fillIdx = i;
+    while (filled.length < needed && pool.length > 0) {
+      filled.push(pool[fillIdx % pool.length]);
+      fillIdx++;
+    }
+    spreads.push({
+      id: existing?.id ?? generateId(),
+      order: i,
+      title: existing?.title || slideSpec.title,
+      caption: existing?.caption,
+      layout: "mosaic",
+      mosaic_id: slideSpec.mosaicId,
+      show_caption_ribbon: slideSpec.showCaptionRibbon ?? false,
+      media_asset_ids: filled,
+    });
+  }
+
+  return {
+    ...album,
+    template_id: tpl.id,
+    spreads,
+    updated_at: nowIso(),
+  };
+}
+
+/**
+ * Applies natural-language designer instructions to the active slide or entire album.
  */
 export function applyNaturalLanguageCommand(
   album: AlbumProject,
@@ -319,111 +434,97 @@ export function applyNaturalLanguageCommand(
     updated_at: nowIso(),
   };
 
-  // Template switches
-  if (lower.includes("dark") || lower.includes("obsidian") || lower.includes("luxury")) {
-    next.template_id = "obsidian_luxury";
-    return { album: next, summary: "Switched album template to Obsidian Luxury (dark matte)." };
-  }
-  if (lower.includes("minimal") || lower.includes("white") || lower.includes("clean")) {
-    next.template_id = "minimal_editorial";
-    return { album: next, summary: "Switched album template to Minimal Editorial." };
-  }
-  if (lower.includes("royal") || lower.includes("gold") || lower.includes("classic") || lower.includes("heritage")) {
-    next.template_id = "royal_heritage";
-    return { album: next, summary: "Switched album template to Royal Heritage (ivory & gold)." };
-  }
-  if (lower.includes("pastel") || lower.includes("soft") || lower.includes("pink") || lower.includes("blush")) {
-    next.template_id = "pastel_story";
-    return { album: next, summary: "Switched album template to Pastel Story." };
+  // Occasion / style template switches
+  const matchByKeyword: [string[], string][] = [
+    [["maroon", "royal", "gold", "karizma"], "wed_royal_maroon"],
+    [["silk", "south", "kanjeevaram", "temple"], "wed_south_silk"],
+    [["haldi", "marigold", "yellow"], "wed_haldi_marigold"],
+    [["dark", "obsidian", "sangeet", "midnight", "night"], "wed_sangeet_glam"],
+    [["minimal", "white", "clean", "paris"], "eng_paris_minimal"],
+    [["baby", "blue", "cloud"], "baby_cloud_blue"],
+    [["pink", "blossom", "blush"], "baby_blossom_pink"],
+    [["birthday", "confetti", "pop"], "bday_first_confetti"],
+    [["silver", "25"], "ann_silver_jubilee"],
+    [["50", "golden"], "ann_golden_50th"],
+    [["grad", "navy", "scholar"], "grad_scholar_navy"],
+  ];
+
+  for (const [keywords, targetId] of matchByKeyword) {
+    if (keywords.some((k) => lower.includes(k))) {
+      next.template_id = targetId;
+      const spec = resolveTemplateSpec(targetId);
+      return {
+        album: next,
+        summary: `Switched theme to "${spec.name}" (${spec.category}).`,
+      };
+    }
   }
 
   const spread = next.spreads[activeSpreadIndex];
   if (!spread) {
-    return { album: next, summary: "No active spread selected." };
+    return { album: next, summary: "No active slide selected." };
   }
 
-  if (lower.includes("arch") || lower.includes("curve") || lower.includes("window")) {
-    spread.layout = "editorial_arch";
-    return { album: next, summary: `Applied Behance Editorial Arch layout to Spread ${activeSpreadIndex + 1}.` };
+  // Mosaic blueprint swaps on active slide
+  if (lower.includes("8") || lower.includes("eight") || lower.includes("sample")) {
+    spread.layout = "mosaic";
+    spread.mosaic_id = "kz_8_sample_row1";
+    return { album: next, summary: `Applied Royal 8-Photo Panorama to Slide ${activeSpreadIndex + 1}.` };
   }
-  if (lower.includes("overlap") || lower.includes("magazine") || lower.includes("vogue") || lower.includes("editorial")) {
-    spread.layout = "magazine_overlap";
-    return { album: next, summary: `Applied Magazine Overlap layout to Spread ${activeSpreadIndex + 1}.` };
+  if (lower.includes("7") || lower.includes("seven")) {
+    spread.layout = "mosaic";
+    spread.mosaic_id = "kz_7_sample_row3";
+    return { album: next, summary: `Applied Arch Courtyard 7-Photo Mosaic to Slide ${activeSpreadIndex + 1}.` };
   }
-  if (lower.includes("triptych") || lower.includes("column") || lower.includes("three")) {
-    spread.layout = "triptych_story";
-    return { album: next, summary: `Applied 3-Column Triptych layout to Spread ${activeSpreadIndex + 1}.` };
+  if (lower.includes("arch")) {
+    spread.layout = "mosaic";
+    spread.mosaic_id = "kz_5_center_arch";
+    return { album: next, summary: `Applied Center Arch Sanctuary layout to Slide ${activeSpreadIndex + 1}.` };
   }
-  if (lower.includes("monogram") || lower.includes("center") || lower.includes("crest")) {
-    spread.layout = "split_monogram";
-    return { album: next, summary: `Applied Split Monogram spread to Spread ${activeSpreadIndex + 1}.` };
+  if (lower.includes("circle") || lower.includes("cameo")) {
+    spread.layout = "mosaic";
+    spread.mosaic_id = "kz_3_cameo";
+    return { album: next, summary: `Applied Cameo Portrait Spread to Slide ${activeSpreadIndex + 1}.` };
   }
-  if (lower.includes("film") || lower.includes("strip") || lower.includes("contact")) {
-    spread.layout = "film_strip";
-    return { album: next, summary: `Applied Analog Film Strip layout to Spread ${activeSpreadIndex + 1}.` };
+  if (lower.includes("full") || lower.includes("single") || lower.includes("one photo")) {
+    spread.layout = "mosaic";
+    spread.mosaic_id = "kz_1_panoramic";
+    return { album: next, summary: `Applied Signature Full Panorama to Slide ${activeSpreadIndex + 1}.` };
   }
-
-  if (lower.includes("full bleed") || lower.includes("single") || lower.includes("one photo")) {
-    spread.layout = "full_bleed";
-    spread.media_asset_ids = spread.media_asset_ids.slice(0, 1);
-    return { album: next, summary: `Set Spread ${activeSpreadIndex + 1} to Full Bleed (1 hero photo).` };
-  }
-
-  if (lower.includes("fewer") || lower.includes("less") || lower.includes("2")) {
-    if (spread.media_asset_ids.length > 2) {
-      const overflow = spread.media_asset_ids.slice(2);
-      spread.media_asset_ids = spread.media_asset_ids.slice(0, 2);
-      spread.layout = "split_2";
-      next.spreads.splice(activeSpreadIndex + 1, 0, {
-        id: generateId(),
-        order: activeSpreadIndex + 1,
-        title: `${spread.title} (cont.)`,
-        layout: overflow.length === 1 ? "full_bleed" : "split_2",
-        media_asset_ids: overflow,
-      });
-      next.spreads.forEach((s, i) => (s.order = i));
-      return {
-        album: next,
-        summary: `Reduced Spread ${activeSpreadIndex + 1} to 2 photos and moved extra photo(s) to a new spread.`,
-      };
-    }
-    spread.layout = "full_bleed";
-    return { album: next, summary: `Switched Spread ${activeSpreadIndex + 1} to Full Bleed layout.` };
-  }
-
-  if (lower.includes("grid") || lower.includes("4") || lower.includes("four") || lower.includes("more")) {
-    spread.layout = "grid_4";
-    return { album: next, summary: `Set Spread ${activeSpreadIndex + 1} to 4-Up Grid layout.` };
-  }
-
-  if (lower.includes("shuffle") || lower.includes("reorder") || lower.includes("swap") || lower.includes("regenerate")) {
+  if (lower.includes("shuffle") || lower.includes("reorder") || lower.includes("swap")) {
     spread.media_asset_ids.reverse();
-    const order: SpreadLayoutType[] = [
-      "editorial_arch",
-      "magazine_overlap",
-      "split_monogram",
-      "triptych_story",
-      "film_strip",
-      "full_bleed",
-    ];
-    const nextLayout = order[(order.indexOf(spread.layout) + 1) % order.length];
-    spread.layout = nextLayout;
+    const idx = MOSAIC_BLUEPRINTS.findIndex((b) => b.id === spread.mosaic_id);
+    const nextBp = MOSAIC_BLUEPRINTS[(idx + 1) % MOSAIC_BLUEPRINTS.length];
+    spread.layout = "mosaic";
+    spread.mosaic_id = nextBp.id;
     return {
       album: next,
-      summary: `Regenerated Spread ${activeSpreadIndex + 1} arrangement (${spread.layout.replace("_", " ")}).`,
+      summary: `Shuffled Slide ${activeSpreadIndex + 1} into "${nextBp.name}".`,
+    };
+  }
+  if (lower.includes("ribbon") || lower.includes("caption")) {
+    spread.show_caption_ribbon = !spread.show_caption_ribbon;
+    return {
+      album: next,
+      summary: `${spread.show_caption_ribbon ? "Added" : "Removed"} caption ribbon on Slide ${activeSpreadIndex + 1}.`,
     };
   }
 
+  // Fallback: cycle next panoramic mosaic blueprint
+  const idx = MOSAIC_BLUEPRINTS.findIndex((b) => b.id === spread.mosaic_id);
+  const nextBp = MOSAIC_BLUEPRINTS[(idx + 1) % MOSAIC_BLUEPRINTS.length];
+  spread.layout = "mosaic";
+  spread.mosaic_id = nextBp.id;
   return {
     album: next,
-    summary:
-      'Try: "use arch layout", "magazine overlap", "triptych", "monogram spread", "film strip", "use fewer photos", or "dark theme".',
+    summary: `Applied "${nextBp.name}" to Slide ${activeSpreadIndex + 1}. Try: "8 photo", "arch", "cameo", "full bleed", "maroon", "baby blue", or "dark theme".`,
   };
 }
 
 /**
- * Flags duplicates across spreads, blur/low-res risks, missing cover, and empty spreads.
- * Never silently approves or exports final print files.
+ * Smart quality validator for 30-slide panoramic albums.
+ * Summarizes intentional photo reuse cleanly when the event has fewer photos than
+ * total mosaic slots, while still flagging missing covers, empty slides, blur, and low DPI.
  */
 export function validateAlbumQuality(
   album: AlbumProject,
@@ -433,7 +534,6 @@ export function validateAlbumQuality(
   const issues: AlbumQualityIssue[] = [];
   const mediaById = new Map(media.map((m) => [m.id, m]));
   const aiById = new Map(aiResults.map((r) => [r.media_asset_id, r]));
-  const seen = new Map<string, number>();
 
   if (!album.cover_media_asset_id) {
     issues.push({
@@ -443,116 +543,198 @@ export function validateAlbumQuality(
     });
   }
 
+  let totalSlotsUsed = 0;
+  const uniquePlaced = new Set<string>();
+  const lowResWarned = new Set<string>();
+  const blurWarned = new Set<string>();
+  let sameSlideDupCount = 0;
+
   album.spreads.forEach((spread, idx) => {
+    const bp = getMosaicBlueprint(spread.mosaic_id);
+    const activeCount =
+      spread.layout === "mosaic"
+        ? bp.slots.length
+        : spread.media_asset_ids.length;
+    totalSlotsUsed += activeCount;
+
     if (spread.media_asset_ids.length === 0) {
       issues.push({
         severity: "error",
         code: "empty_spread",
         spread_index: idx,
-        message: `Spread ${idx + 1} ("${spread.title}") is empty.`,
+        message: `Slide ${idx + 1} ("${spread.title}") is empty.`,
       });
+      return;
     }
 
-    for (const assetId of spread.media_asset_ids) {
-      const prevIdx = seen.get(assetId);
+    const slideSeen = new Set<string>();
+    for (const assetId of spread.media_asset_ids.slice(0, activeCount)) {
+      uniquePlaced.add(assetId);
+      if (slideSeen.has(assetId)) {
+        sameSlideDupCount++;
+      }
+      slideSeen.add(assetId);
+
       const asset = mediaById.get(assetId);
       const ai = aiById.get(assetId);
 
-      if (prevIdx !== undefined) {
-        issues.push({
-          severity: "warning",
-          code: "duplicate_photo",
-          spread_index: idx,
-          media_asset_id: assetId,
-          message: `"${asset?.file_name ?? assetId.slice(0, 6)}" appears in both Spread ${prevIdx + 1} and Spread ${idx + 1}.`,
-        });
-      } else {
-        seen.set(assetId, idx);
-      }
-
-      if (ai?.quality_flags.includes("blur")) {
+      if (ai?.quality_flags.includes("blur") && !blurWarned.has(assetId)) {
+        blurWarned.add(assetId);
         issues.push({
           severity: "warning",
           code: "blur_risk",
           spread_index: idx,
           media_asset_id: assetId,
-          message: `Blur risk flagged on "${asset?.file_name ?? "photo"}" in Spread ${idx + 1}.`,
+          message: `Blur risk flagged on "${asset?.file_name ?? "photo"}" — consider swapping before final print.`,
         });
       }
 
-      if (ai?.quality_flags.includes("low_resolution")) {
-        const isWebPreview = Math.max(ai.resolution_width, ai.resolution_height) >= 1000;
+      if (
+        ai?.quality_flags.includes("low_resolution") &&
+        !lowResWarned.has(assetId)
+      ) {
+        lowResWarned.add(assetId);
+        const isWebPreview =
+          Math.max(ai.resolution_width, ai.resolution_height) >= 1000;
         issues.push({
           severity: "warning",
           code: "low_res",
           spread_index: idx,
           media_asset_id: assetId,
           message: isWebPreview
-            ? `"${asset?.file_name ?? "photo"}" is web-compressed (${ai.resolution_width}×${ai.resolution_height}) — fine for digital proofs; attach full camera original for 300 DPI printing.`
-            : `Low resolution flagged on "${asset?.file_name ?? "photo"}" (${ai.resolution_width}×${ai.resolution_height}) — verify print DPI.`,
+            ? `"${asset?.file_name ?? "photo"}" is web-compressed (${ai.resolution_width}×${ai.resolution_height}) — fine for digital proofs; attach camera original for 300 DPI printing.`
+            : `Low resolution on "${asset?.file_name ?? "photo"}" (${ai.resolution_width}×${ai.resolution_height}) — verify print DPI.`,
         });
       }
     }
   });
+
+  if (totalSlotsUsed > media.length && media.length > 0) {
+    issues.push({
+      severity: "warning",
+      code: "duplicate_photo",
+      message: `${media.length} uploaded photo(s) are cycled across ${totalSlotsUsed} mosaic slots (${album.spreads.length} slides). Upload more photos for zero repeats across the full album.`,
+    });
+  } else if (sameSlideDupCount > 0) {
+    issues.push({
+      severity: "warning",
+      code: "duplicate_photo",
+      message: `${sameSlideDupCount} slot(s) repeat a photo inside the same slide. Click any photo cell in the album to swap it.`,
+    });
+  }
 
   return issues;
 }
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace("#", "");
-  const num = parseInt(clean.length === 3 ? clean.replace(/(.)/g, "$1$1") : clean, 16);
+  const num = parseInt(
+    clean.length === 3 ? clean.replace(/(.)/g, "$1$1") : clean,
+    16
+  );
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
 
-function fitRectContain(
-  imgW: number,
-  imgH: number,
-  boxX: number,
-  boxY: number,
-  boxW: number,
-  boxH: number
-): { x: number; y: number; w: number; h: number } {
-  if (!imgW || !imgH) return { x: boxX, y: boxY, w: boxW, h: boxH };
-  const imgRatio = imgW / imgH;
-  const boxRatio = boxW / boxH;
-  let w = boxW;
-  let h = boxH;
-  if (imgRatio > boxRatio) {
-    h = boxW / imgRatio;
-  } else {
-    w = boxH * imgRatio;
-  }
-  return {
-    x: boxX + (boxW - w) / 2,
-    y: boxY + (boxH - h) / 2,
-    w,
-    h,
-  };
-}
-
-function getNaturalSize(src: string): Promise<{ w: number; h: number }> {
+function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
-    img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
-    img.onerror = () => resolve({ w: 0, h: 0 });
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
     img.src = src;
   });
 }
 
 /**
- * Generates a real downloadable multi-page print-ready PDF directly in the browser.
- * Preserves natural image aspect ratio so wide/portrait photos never stretch.
+ * Center-crops an image cleanly to target aspect ratio (CSS `object-cover` parity)
+ * so every panoramic Karizma mosaic slot fills edge-to-edge without distortion.
+ */
+function renderCoverCropDataUrl(
+  img: HTMLImageElement,
+  targetWIn: number,
+  targetHIn: number,
+  isCircle?: boolean
+): string {
+  const targetRatio = targetWIn / Math.max(0.01, targetHIn);
+  const maxPx = 900;
+  const outW =
+    targetRatio >= 1 ? maxPx : Math.max(180, Math.round(maxPx * targetRatio));
+  const outH =
+    targetRatio >= 1 ? Math.max(180, Math.round(maxPx / targetRatio)) : maxPx;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+
+  if (isCircle) {
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, outW, outH);
+    ctx.save();
+    ctx.beginPath();
+    const r = Math.min(outW, outH) * 0.46;
+    ctx.arc(outW / 2, outH / 2, r, 0, Math.PI * 2);
+    ctx.clip();
+  }
+
+  const natW = img.naturalWidth || 1;
+  const natH = img.naturalHeight || 1;
+  const natRatio = natW / natH;
+
+  let sx = 0;
+  let sy = 0;
+  let sw = natW;
+  let sh = natH;
+
+  if (natRatio > targetRatio) {
+    sw = natH * targetRatio;
+    sx = (natW - sw) / 2;
+  } else {
+    sh = natW / targetRatio;
+    // Slight upper-center bias preserves heads/faces in portraits
+    sy = (natH - sh) * 0.25;
+  }
+
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
+  if (isCircle) ctx.restore();
+
+  return canvas.toDataURL("image/jpeg", 0.84);
+}
+
+/**
+ * Generates a print-ready Karizma panoramic PDF containing:
+ * - Hardcover Front Cover (linen color, foil frame, title, monogram, inset cover photo)
+ * - Every inner mosaic spread (12×6 flush grid with crisp gutters & cover-cropped photos)
+ * - Hardcover Back Cover (studio imprint)
  */
 export async function exportAlbumToPdf(
   album: AlbumProject,
   media: MediaAsset[],
   studioName: string,
-  includeBleedGuides = true
+  includeBleedGuides = true,
+  onProgress?: (current: number, total: number) => void
 ): Promise<void> {
   const { jsPDF } = await import("jspdf");
-  const spec = ALBUM_SIZE_SPECS[album.album_size];
-  const tpl = ALBUM_TEMPLATES[album.template_id];
+  const spec = ALBUM_SIZE_SPECS[album.album_size] ?? ALBUM_SIZE_SPECS["12x36"];
+  const tpl = resolveTemplateSpec(album.template_id);
   const mediaById = new Map(media.map((m) => [m.id, m]));
+
+  // Preload unique images once for fast 30-spread rendering
+  const imgCache = new Map<string, HTMLImageElement | null>();
+  const uniqueIds = new Set<string>();
+  if (album.cover_media_asset_id) uniqueIds.add(album.cover_media_asset_id);
+  for (const sp of album.spreads) {
+    for (const id of sp.media_asset_ids) uniqueIds.add(id);
+  }
+  await Promise.all(
+    Array.from(uniqueIds).map(async (id) => {
+      const asset = mediaById.get(id);
+      const src = asset?.thumbnail_url || asset?.download_url;
+      if (!src) return;
+      imgCache.set(id, await loadImage(src));
+    })
+  );
 
   const pageW = spec.widthIn;
   const pageH = spec.heightIn;
@@ -564,16 +746,135 @@ export async function exportAlbumToPdf(
     format: [pageW, pageH],
   });
 
-  const paintBackground = () => {
-    const [r, g, b] = hexToRgb(tpl.bgHex);
-    doc.setFillColor(r, g, b);
+  const [cvR, cvG, cvB] = hexToRgb(tpl.coverHex);
+  const [bdR, bdG, bdB] = hexToRgb(tpl.borderHex);
+  const [bgR, bgG, bgB] = hexToRgb(tpl.bgHex);
+  const [gtR, gtG, gtB] = hexToRgb(tpl.gutterHex);
+  const [acR, acG, acB] = hexToRgb(tpl.accentHex);
+  const [txR, txG, txB] = hexToRgb(tpl.textHex);
+  const [mtR, mtG, mtB] = hexToRgb(tpl.mutedHex);
+
+  // ========== PAGE 1: HARDCOVER FRONT COVER ==========
+  doc.setFillColor(cvR, cvG, cvB);
+  doc.rect(0, 0, pageW, pageH, "F");
+  doc.setDrawColor(bdR, bdG, bdB);
+  doc.setLineWidth(0.05);
+  doc.rect(0.45, 0.45, pageW - 0.9, pageH - 0.9);
+  doc.setLineWidth(0.015);
+  doc.rect(0.62, 0.62, pageW - 1.24, pageH - 1.24);
+
+  const coverImg = album.cover_media_asset_id
+    ? imgCache.get(album.cover_media_asset_id)
+    : null;
+  if (coverImg) {
+    const cw = Math.min(pageW * 0.44, pageH * 1.15);
+    const ch = pageH * 0.68;
+    const cx = (pageW - cw) / 2;
+    const cy = 1.05;
+    const dataUrl = renderCoverCropDataUrl(coverImg, cw, ch);
+    if (dataUrl) {
+      doc.setFillColor(255, 255, 255);
+      doc.rect(cx - 0.08, cy - 0.08, cw + 0.16, ch + 0.16, "F");
+      doc.addImage(dataUrl, "JPEG", cx, cy, cw, ch, undefined, "FAST");
+    }
+  }
+
+  doc.setTextColor(255, 250, 240);
+  doc.setFontSize(28);
+  doc.text(album.title, pageW / 2, pageH - 1.55, { align: "center" });
+  doc.setTextColor(bdR, bdG, bdB);
+  doc.setFontSize(12);
+  doc.text(
+    `${tpl.category.toUpperCase()}  ·  ${studioName.toUpperCase()}  ·  ${spec.label}`,
+    pageW / 2,
+    pageH - 1.0,
+    { align: "center" }
+  );
+
+  // ========== INNER PANORAMIC MOSAIC SPREADS ==========
+  const totalPages = album.spreads.length;
+  for (let sIdx = 0; sIdx < totalPages; sIdx++) {
+    onProgress?.(sIdx + 1, totalPages);
+    const spread = album.spreads[sIdx];
+    doc.addPage([pageW, pageH], orientation);
+
+    // Base paper background
+    doc.setFillColor(bgR, bgG, bgB);
     doc.rect(0, 0, pageW, pageH, "F");
 
+    const pad = Math.min(0.45, Math.max(0.18, tpl.paddingPx / 42));
+    const gutter = Math.min(0.12, Math.max(0.04, tpl.gutterPx / 65));
+
+    // Crisp inner gutter bed matching flush-mount boards
+    doc.setFillColor(gtR, gtG, gtB);
+    doc.rect(pad, pad, pageW - pad * 2, pageH - pad * 2, "F");
+
+    const innerX = pad + gutter;
+    const innerY = pad + gutter;
+    const innerW = pageW - (pad + gutter) * 2;
+    const innerH = pageH - (pad + gutter) * 2;
+
+    const unitW = innerW / 12;
+    const unitH = innerH / 6;
+
+    const bp = getMosaicBlueprint(spread.mosaic_id);
+    for (let i = 0; i < bp.slots.length; i++) {
+      const slot = bp.slots[i];
+      const assetId = spread.media_asset_ids[i % Math.max(1, spread.media_asset_ids.length)];
+      const sx = innerX + (slot.col - 1) * unitW + gutter / 2;
+      const sy = innerY + (slot.row - 1) * unitH + gutter / 2;
+      const sw = slot.colSpan * unitW - gutter;
+      const sh = slot.rowSpan * unitH - gutter;
+
+      const img = assetId ? imgCache.get(assetId) : null;
+      if (img) {
+        const dataUrl = renderCoverCropDataUrl(img, sw, sh, slot.circle);
+        if (dataUrl) {
+          doc.addImage(dataUrl, "JPEG", sx, sy, sw, sh, undefined, "FAST");
+        }
+      } else {
+        doc.setFillColor(235, 232, 226);
+        doc.rect(sx, sy, sw, sh, "F");
+      }
+    }
+
+    // Center fold crease subtle guide line (light, never ruins photo)
+    doc.setDrawColor(120, 120, 120);
+    doc.setLineWidth(0.008);
+    doc.setLineDashPattern([0.08, 0.08], 0);
+    doc.line(pageW / 2, 0.1, pageW / 2, pageH - 0.1);
+    doc.setLineDashPattern([], 0);
+
+    // Optional caption ribbon
+    if (spread.show_caption_ribbon && spread.title) {
+      const rw = Math.min(7.5, pageW * 0.42);
+      const rh = 0.56;
+      const rx = (pageW - rw) / 2;
+      const ry = pageH - pad - rh - 0.18;
+      doc.setFillColor(bgR, bgG, bgB);
+      doc.rect(rx, ry, rw, rh, "F");
+      doc.setDrawColor(acR, acG, acB);
+      doc.setLineWidth(0.015);
+      doc.rect(rx, ry, rw, rh);
+      doc.setTextColor(txR, txG, txB);
+      doc.setFontSize(12);
+      doc.text(spread.title, pageW / 2, ry + 0.35, { align: "center" });
+    }
+
+    // Subtle page counter bottom-right
+    doc.setTextColor(mtR, mtG, mtB);
+    doc.setFontSize(8);
+    doc.text(
+      `${String(sIdx + 1).padStart(2, "0")} / ${String(totalPages).padStart(2, "0")}`,
+      pageW - pad,
+      pageH - pad / 2.6,
+      { align: "right" }
+    );
+
     if (includeBleedGuides) {
-      const [ar, ag, ab] = hexToRgb(tpl.accentHex);
-      doc.setDrawColor(ar, ag, ab);
-      doc.setLineWidth(0.01);
-      doc.setLineDashPattern([0.08, 0.08], 0);
+      doc.setDrawColor(acR, acG, acB);
+      doc.setLineWidth(0.012);
+      doc.setLineDashPattern([0.1, 0.1], 0);
       doc.rect(
         spec.bleedIn,
         spec.bleedIn,
@@ -582,134 +883,27 @@ export async function exportAlbumToPdf(
       );
       doc.setLineDashPattern([], 0);
     }
-  };
-
-  // COVER PAGE
-  paintBackground();
-  const cover = album.cover_media_asset_id
-    ? mediaById.get(album.cover_media_asset_id)
-    : undefined;
-  const [tr, tg, tb] = hexToRgb(tpl.textHex);
-  const [mr, mg, mb] = hexToRgb(tpl.mutedTextHex);
-
-  if (cover?.thumbnail_url || cover?.download_url) {
-    try {
-      const src = cover.thumbnail_url || cover.download_url || "";
-      const { w: nw, h: nh } = await getNaturalSize(src);
-      const rect = fitRectContain(nw, nh, 0.9, 0.85, pageW - 1.8, pageH - 2.55);
-      doc.addImage(src, "JPEG", rect.x, rect.y, rect.w, rect.h, undefined, "FAST");
-    } catch {
-      // skip if image decode fails
-    }
   }
-  doc.setTextColor(tr, tg, tb);
-  doc.setFontSize(22);
-  doc.text(album.title, pageW / 2, pageH - 1.15, { align: "center" });
-  doc.setTextColor(mr, mg, mb);
-  doc.setFontSize(11);
-  doc.text(`${studioName} · ${spec.label} · v${album.version}`, pageW / 2, pageH - 0.8, {
+
+  // ========== BACK COVER ==========
+  doc.addPage([pageW, pageH], orientation);
+  doc.setFillColor(cvR, cvG, cvB);
+  doc.rect(0, 0, pageW, pageH, "F");
+  doc.setDrawColor(bdR, bdG, bdB);
+  doc.setLineWidth(0.04);
+  doc.rect(0.45, 0.45, pageW - 0.9, pageH - 0.9);
+  doc.setTextColor(255, 250, 240);
+  doc.setFontSize(16);
+  doc.text(studioName, pageW / 2, pageH / 2, { align: "center" });
+  doc.setTextColor(bdR, bdG, bdB);
+  doc.setFontSize(10);
+  doc.text("Handcrafted via LensFlow AI Studio", pageW / 2, pageH / 2 + 0.45, {
     align: "center",
   });
-
-  // SPREAD PAGES
-  for (const spread of album.spreads) {
-    doc.addPage([pageW, pageH], orientation);
-    paintBackground();
-
-    const margin = 0.6;
-    const gap = 0.2;
-    const headerH = 0.7;
-    const contentX = margin;
-    const contentY = margin + headerH;
-    const contentW = pageW - margin * 2;
-    const contentH = pageH - margin * 2 - headerH - 0.35;
-
-    doc.setTextColor(tr, tg, tb);
-    doc.setFontSize(14);
-    doc.text(spread.title, margin, margin + 0.32);
-
-    const ids = spread.media_asset_ids;
-    const slots: { x: number; y: number; w: number; h: number }[] = [];
-
-    if (ids.length <= 1 || spread.layout === "full_bleed") {
-      slots.push({ x: contentX, y: contentY, w: contentW, h: contentH });
-    } else if (spread.layout === "triptych_story" && ids.length >= 3) {
-      const w = (contentW - gap * 2) / 3;
-      slots.push({ x: contentX, y: contentY, w, h: contentH });
-      slots.push({ x: contentX + w + gap, y: contentY, w, h: contentH });
-      slots.push({ x: contentX + (w + gap) * 2, y: contentY, w, h: contentH });
-    } else if (spread.layout === "film_strip") {
-      const count = Math.min(4, Math.max(1, ids.length));
-      const w = (contentW - gap * (count - 1)) / count;
-      const h = contentH * 0.68;
-      const y = contentY + (contentH - h) / 2;
-      for (let i = 0; i < count; i++) {
-        slots.push({ x: contentX + i * (w + gap), y, w, h });
-      }
-    } else if (spread.layout === "magazine_overlap" && ids.length >= 2) {
-      slots.push({ x: contentX, y: contentY, w: contentW * 0.56, h: contentH });
-      slots.push({
-        x: contentX + contentW * 0.48,
-        y: contentY + contentH * 0.2,
-        w: contentW * 0.48,
-        h: contentH * 0.66,
-      });
-    } else if (
-      ids.length === 2 ||
-      spread.layout === "split_2" ||
-      spread.layout === "split_monogram" ||
-      spread.layout === "editorial_arch"
-    ) {
-      const w = (contentW - gap * 1.6) / 2;
-      slots.push({ x: contentX, y: contentY, w, h: contentH });
-      slots.push({ x: contentX + w + gap * 1.6, y: contentY, w, h: contentH });
-    } else if (spread.layout === "feature_3" || ids.length === 3) {
-      const leftW = contentW * 0.58;
-      const rightW = contentW - leftW - gap;
-      const rightH = (contentH - gap) / 2;
-      slots.push({ x: contentX, y: contentY, w: leftW, h: contentH });
-      slots.push({ x: contentX + leftW + gap, y: contentY, w: rightW, h: rightH });
-      slots.push({
-        x: contentX + leftW + gap,
-        y: contentY + rightH + gap,
-        w: rightW,
-        h: rightH,
-      });
-    } else {
-      const w = (contentW - gap) / 2;
-      const h = (contentH - gap) / 2;
-      slots.push({ x: contentX, y: contentY, w, h });
-      slots.push({ x: contentX + w + gap, y: contentY, w, h });
-      slots.push({ x: contentX, y: contentY + h + gap, w, h });
-      slots.push({ x: contentX + w + gap, y: contentY + h + gap, w, h });
-    }
-
-    for (let idx = 0; idx < slots.length; idx++) {
-      const slot = slots[idx];
-      const assetId = ids[idx];
-      if (!assetId) continue;
-      const asset = mediaById.get(assetId);
-      const src = asset?.thumbnail_url || asset?.download_url;
-      if (!src) continue;
-      try {
-        const { w: nw, h: nh } = await getNaturalSize(src);
-        const rect = fitRectContain(nw, nh, slot.x, slot.y, slot.w, slot.h);
-        doc.addImage(src, "JPEG", rect.x, rect.y, rect.w, rect.h, undefined, "FAST");
-      } catch {
-        // leave slot blank if unreadable
-      }
-    }
-
-    if (spread.caption) {
-      doc.setTextColor(mr, mg, mb);
-      doc.setFontSize(9.5);
-      doc.text(spread.caption, pageW / 2, pageH - 0.42, { align: "center" });
-    }
-  }
 
   const safeName = album.title
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  doc.save(`${safeName || "lensflow-album"}-v${album.version}.pdf`);
+  doc.save(`${safeName || "lensflow-panoramic-album"}-v${album.version}.pdf`);
 }

@@ -107,6 +107,50 @@ export function AIIntelligenceTab({
           ? repos.matchReports.listByEvent(activeStudio.id, event.id).catch(() => [])
           : Promise.resolve([]),
       ]);
+      if (aiList.length > 0 && activeQr) {
+        // Auto-sync any already-published items into the active QR subcollection
+        // so guests immediately see them without requiring manual republish.
+        const publishedMediaIds = new Set(
+          aiList.filter((r) => r.published_to_gallery).map((r) => r.media_asset_id)
+        );
+        if (publishedMediaIds.size > 0) {
+          const existingPublic = await repos.gallery
+            .listPublishedByQrToken(activeStudio.id, event.id, activeQr.token)
+            .catch(() => []);
+          const existingPublicIds = new Set(existingPublic.map((p) => p.media_asset_id));
+          for (const item of aiList) {
+            if (!publishedMediaIds.has(item.media_asset_id)) continue;
+            if (existingPublicIds.has(item.media_asset_id)) continue;
+            const asset = mediaById.get(item.media_asset_id);
+            const thumbUrl = asset?.thumbnail_url || asset?.download_url;
+            if (!asset || !thumbUrl) continue;
+            const isInline = thumbUrl.startsWith("data:");
+            await repos.gallery
+              .publishItem({
+                id: `${event.id}_${asset.id}`,
+                studio_id: activeStudio.id,
+                event_id: event.id,
+                qr_token: activeQr.token,
+                media_asset_id: asset.id,
+                collection_id: asset.collection_id,
+                collection_name:
+                  collectionNameById.get(asset.collection_id) ?? "Highlights",
+                file_name: asset.file_name,
+                thumbnail_url: thumbUrl,
+                download_url:
+                  activeQr.access_policy.allow_downloads && !isInline
+                    ? asset.download_url || thumbUrl
+                    : undefined,
+                suggested_scene: item.suggested_scene,
+                tags: item.tags,
+                quality_score: item.quality_score,
+                estimated_faces: item.estimated_faces,
+                published_at: nowIso(),
+              })
+              .catch(() => {});
+          }
+        }
+      }
       setResults(aiList);
       setConsents(consentList);
       setReports(reportList);
@@ -115,7 +159,7 @@ export function AIIntelligenceTab({
     } finally {
       setLoading(false);
     }
-  }, [activeStudio, event.id, can]);
+  }, [activeStudio, event.id, can, activeQr, mediaById, collectionNameById]);
 
   useEffect(() => {
     loadData();
@@ -277,7 +321,7 @@ export function AIIntelligenceTab({
           )
         );
       } else {
-        await repos.gallery.unpublishItem(event.id, asset.id);
+        await repos.gallery.unpublishItem(event.id, asset.id, activeQr?.token);
         await repos.aiResults.updateReview(item.id, {
           published_to_gallery: false,
         });

@@ -100,10 +100,23 @@ export function GuestQrClient() {
         const data = await repos.eventQrs.getPublicPreviewByToken(token);
         if (!cancelled) setPreview(data);
         if (data && data.is_active && !data.is_expired) {
-          const items = await repos.gallery
-            .listPublishedByQrToken(data.studio_id, data.event_id, token)
-            .catch(() => []);
-          if (!cancelled) setGalleryItems(items);
+          try {
+            const items = await repos.gallery.listPublishedByQrToken(
+              data.studio_id,
+              data.event_id,
+              token
+            );
+            if (!cancelled) setGalleryItems(items);
+          } catch (galleryErr) {
+            console.error("Failed to load published gallery items:", galleryErr);
+            if (!cancelled) {
+              setError(
+                galleryErr instanceof Error
+                  ? galleryErr.message
+                  : "Could not load published photos."
+              );
+            }
+          }
         }
       } catch (err) {
         console.error("Failed to load QR preview:", err);

@@ -122,7 +122,11 @@ export interface GalleryRepository {
   ): Promise<PublishedGalleryItem[]>;
   listPublishedByEvent(studioId: string, eventId: string): Promise<PublishedGalleryItem[]>;
   publishItem(item: PublishedGalleryItem): Promise<void>;
-  unpublishItem(eventId: string, mediaAssetId: string): Promise<void>;
+  unpublishItem(
+    eventId: string,
+    mediaAssetId: string,
+    qrToken?: string
+  ): Promise<void>;
 }
 
 export interface MatchReportRepository {

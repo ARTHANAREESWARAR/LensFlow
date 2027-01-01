@@ -526,15 +526,19 @@ export function createFirebaseRepositories(): DataRepositories {
 
     gallery: {
       async listPublishedByQrToken(
-        studioId: string,
-        eventId: string,
+        _studioId: string,
+        _eventId: string,
         qrToken: string
       ): Promise<PublishedGalleryItem[]> {
+        // Query the QR-scoped subcollection so Firestore verifies is_active
+        // on the parent event_qr_previews/{qrToken} path for unauthenticated list queries.
         const q = query(
-          collection(getDb(), COLLECTIONS.galleryItems),
-          where("studio_id", "==", studioId),
-          where("event_id", "==", eventId),
-          where("qr_token", "==", qrToken),
+          collection(
+            getDb(),
+            COLLECTIONS.eventQrPreviews,
+            qrToken,
+            COLLECTIONS.galleryItems
+          ),
           orderBy("quality_score", "desc")
         );
         const snap = await getDocs(q);
@@ -554,15 +558,43 @@ export function createFirebaseRepositories(): DataRepositories {
         return snap.docs.map((d) => d.data() as PublishedGalleryItem);
       },
       async publishItem(item: PublishedGalleryItem): Promise<void> {
-        await setDoc(
-          doc(getDb(), COLLECTIONS.galleryItems, item.id),
-          stripUndefined(item)
+        const db = getDb();
+        const cleaned = stripUndefined(item);
+        const batch = writeBatch(db);
+        batch.set(doc(db, COLLECTIONS.galleryItems, item.id), cleaned);
+        batch.set(
+          doc(
+            db,
+            COLLECTIONS.eventQrPreviews,
+            item.qr_token,
+            COLLECTIONS.galleryItems,
+            item.id
+          ),
+          cleaned
         );
+        await batch.commit();
       },
-      async unpublishItem(eventId: string, mediaAssetId: string): Promise<void> {
-        await deleteDoc(
-          doc(getDb(), COLLECTIONS.galleryItems, `${eventId}_${mediaAssetId}`)
-        );
+      async unpublishItem(
+        eventId: string,
+        mediaAssetId: string,
+        qrToken?: string
+      ): Promise<void> {
+        const db = getDb();
+        const id = `${eventId}_${mediaAssetId}`;
+        const batch = writeBatch(db);
+        batch.delete(doc(db, COLLECTIONS.galleryItems, id));
+        if (qrToken) {
+          batch.delete(
+            doc(
+              db,
+              COLLECTIONS.eventQrPreviews,
+              qrToken,
+              COLLECTIONS.galleryItems,
+              id
+            )
+          );
+        }
+        await batch.commit();
       },
     },
 

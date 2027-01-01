@@ -143,6 +143,11 @@ rules_version = '2';
 //     - is_expired: bool (required)
 //     - access_policy: map (strict keys, NO password_hash, includes requires_password)
 //
+//   Subcollection: event_qr_previews/{qrToken}/gallery_items/{itemId}
+//     Document ID: `${event_id}_${media_asset_id}` (same schema as PublishedGalleryItem)
+//     Guest read (get/list) statically gated on parent preview existence & is_active == true.
+//     Writes strictly verified against parent preview's studio_id & event_id (prevents cross-tenant injection).
+//
 // Collection: media_assets/{assetId}
 //   Document ID: asset UUID/ID
 //   Fields:
@@ -1082,6 +1087,21 @@ service cloud.firestore {
         && get(previewPath).data.event_id == data.event_id;
     }
 
+    // Verifies a subcollection gallery item matches its parent QR preview's
+    // studio_id and event_id (supports both existing and batched parent creation).
+    function matchesParentQrPreview(qrToken, data) {
+      let previewPath = /databases/$(database)/documents/event_qr_previews/$(qrToken);
+      return (
+        exists(previewPath)
+        && get(previewPath).data.studio_id == data.studio_id
+        && get(previewPath).data.event_id == data.event_id
+      ) || (
+        existsAfter(previewPath)
+        && getAfter(previewPath).data.studio_id == data.studio_id
+        && getAfter(previewPath).data.event_id == data.event_id
+      );
+    }
+
     function isValidAuditLog(logId, data) {
       let allowed = [
         'id',
@@ -1494,6 +1514,40 @@ service cloud.firestore {
         ]);
 
       allow delete: if false;
+
+      // 8a. Guest-listable published gallery items scoped under the active QR preview token.
+      // Read uses ONLY the path wildcard qrToken so Firestore can statically verify
+      // unauthenticated list queries while revoking access immediately when is_active == false.
+      match /gallery_items/{itemId} {
+        allow get, list: if exists(/databases/$(database)/documents/event_qr_previews/$(qrToken))
+          && get(/databases/$(database)/documents/event_qr_previews/$(qrToken)).data.is_active == true;
+
+        allow create: if (
+            hasPermission(request.resource.data.studio_id, 'galleries:publish')
+            || hasPermission(request.resource.data.studio_id, 'ai:review')
+          )
+          && isValidGalleryItem(itemId, request.resource.data)
+          && request.resource.data.qr_token == qrToken
+          && matchesParentQrPreview(qrToken, request.resource.data);
+
+        allow update: if (
+            hasPermission(resource.data.studio_id, 'galleries:publish')
+            || hasPermission(resource.data.studio_id, 'ai:review')
+          )
+          && isValidGalleryItem(itemId, request.resource.data)
+          && request.resource.data.qr_token == qrToken
+          && areImmutableFieldsUnchanged([
+            'id',
+            'studio_id',
+            'event_id',
+            'media_asset_id',
+            'qr_token'
+          ])
+          && matchesParentQrPreview(qrToken, request.resource.data);
+
+        allow delete: if hasPermission(resource.data.studio_id, 'galleries:publish')
+          || hasPermission(resource.data.studio_id, 'ai:review');
+      }
     }
 
     // 9. Event media assets (private tenant- & event-scoped metadata)

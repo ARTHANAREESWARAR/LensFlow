@@ -301,6 +301,28 @@ export function EventDetailClient() {
         created_by_user_id: profile.id,
       });
 
+      // Immediately copy any already-published gallery items into the new QR
+      // subcollection so guests scanning the regenerated QR see all photos right away.
+      try {
+        const published = await repos.gallery.listPublishedByEvent(
+          activeStudio.id,
+          event.id
+        );
+        for (const item of published) {
+          const isInline = (item.thumbnail_url || "").startsWith("data:");
+          await repos.gallery.publishItem({
+            ...item,
+            qr_token: created.token,
+            download_url:
+              created.access_policy.allow_downloads && !isInline
+                ? item.download_url || item.thumbnail_url
+                : undefined,
+          });
+        }
+      } catch (syncErr) {
+        console.warn("Could not auto-copy published items to new QR:", syncErr);
+      }
+
       await repos.auditLogs.log({
         studio_id: activeStudio.id,
         event_id: event.id,

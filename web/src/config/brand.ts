@@ -13,4 +13,16 @@ export const BRAND = {
   defaultTimezone: "Asia/Kolkata",
   defaultBrandColor: "#4F46E5",
   supportEmail: "support@lensflow.app",
+  /**
+   * Verified emails allowed to access the private Platform Admin & CRM console (/admin).
+   * Must match `isPlatformAdmin()` in `firestore.rules`.
+   */
+  platformAdminEmails: ["rarthanareeswarar2@gmail.com"],
 } as const;
+
+export function isPlatformAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return (BRAND.platformAdminEmails as readonly string[]).includes(
+    email.trim().toLowerCase()
+  );
+}

@@ -274,6 +274,14 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Read-only platform super admin (verified bootstrap email on Firebase Auth token).
+    // Grants read visibility only for /admin CRM & analytics; never grants write/delete.
+    function isPlatformAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'rarthanareeswarar2@gmail.com';
+    }
+
     function memberPath(studioId) {
       return /databases/$(database)/documents/memberships/$(studioId + '_' + request.auth.uid);
     }
@@ -1314,7 +1322,8 @@ service cloud.firestore {
 
     // 1. User profiles (contains PII — owner-only access, no client delete)
     match /users/{userId} {
-      allow read: if isAuthenticated() && request.auth.uid == userId;
+      allow read: if isPlatformAdmin()
+        || (isAuthenticated() && request.auth.uid == userId);
 
       allow create: if isAuthenticated()
         && request.auth.uid == userId
@@ -1343,8 +1352,8 @@ service cloud.firestore {
 
     // 3. Studios (tenant roots — discovered via user's memberships query, no list)
     match /studios/{studioId} {
-      allow get: if isActiveMember(studioId);
-      allow list: if false;
+      allow get: if isPlatformAdmin() || isActiveMember(studioId);
+      allow list: if isPlatformAdmin();
 
       allow create: if isAuthenticated()
         && isValidStudio(studioId, request.resource.data)
@@ -1359,10 +1368,13 @@ service cloud.firestore {
 
     // 4. Studio memberships (deterministic ID: `${studio_id}_${user_id}`)
     match /memberships/{membershipId} {
-      allow read: if isAuthenticated()
-        && (
-          resource.data.user_id == request.auth.uid
-          || isActiveMember(resource.data.studio_id)
+      allow read: if isPlatformAdmin()
+        || (
+          isAuthenticated()
+          && (
+            resource.data.user_id == request.auth.uid
+            || isActiveMember(resource.data.studio_id)
+          )
         );
 
       // Only the studio creator may bootstrap their own initial owner membership
@@ -1397,7 +1409,8 @@ service cloud.firestore {
 
     // 5. Team invitations (team:manage only; owner invites prohibited)
     match /invitations/{invitationId} {
-      allow read: if hasPermission(resource.data.studio_id, 'team:manage');
+      allow read: if isPlatformAdmin()
+        || hasPermission(resource.data.studio_id, 'team:manage');
 
       allow create: if hasPermission(request.resource.data.studio_id, 'team:manage')
         && isValidInvitation(invitationId, request.resource.data)
@@ -1435,12 +1448,15 @@ service cloud.firestore {
 
     // 6. Events (RBAC scoped by events:read_all vs events:read_assigned)
     match /events/{eventId} {
-      allow read: if isActiveMember(resource.data.studio_id)
-        && (
-          hasPermission(resource.data.studio_id, 'events:read_all')
-          || (
-            hasPermission(resource.data.studio_id, 'events:read_assigned')
-            && request.auth.uid in resource.data.assigned_user_ids
+      allow read: if isPlatformAdmin()
+        || (
+          isActiveMember(resource.data.studio_id)
+          && (
+            hasPermission(resource.data.studio_id, 'events:read_all')
+            || (
+              hasPermission(resource.data.studio_id, 'events:read_assigned')
+              && request.auth.uid in resource.data.assigned_user_ids
+            )
           )
         );
 
@@ -1471,11 +1487,14 @@ service cloud.firestore {
 
     // 7. Private Event QR records (contains password_hash — NEVER public)
     match /event_qrs/{qrToken} {
-      allow read: if isActiveMember(resource.data.studio_id)
-        && (
-          hasPermission(resource.data.studio_id, 'qr:manage')
-          || hasPermission(resource.data.studio_id, 'events:read_all')
-          || hasPermission(resource.data.studio_id, 'events:read_assigned')
+      allow read: if isPlatformAdmin()
+        || (
+          isActiveMember(resource.data.studio_id)
+          && (
+            hasPermission(resource.data.studio_id, 'qr:manage')
+            || hasPermission(resource.data.studio_id, 'events:read_all')
+            || hasPermission(resource.data.studio_id, 'events:read_assigned')
+          )
         );
 
       allow create: if hasPermission(request.resource.data.studio_id, 'qr:manage')
@@ -1552,10 +1571,13 @@ service cloud.firestore {
 
     // 9. Event media assets (private tenant- & event-scoped metadata)
     match /media_assets/{assetId} {
-      allow read: if isActiveMember(resource.data.studio_id)
-        && (
-          hasPermission(resource.data.studio_id, 'events:read_all')
-          || hasPermission(resource.data.studio_id, 'events:read_assigned')
+      allow read: if isPlatformAdmin()
+        || (
+          isActiveMember(resource.data.studio_id)
+          && (
+            hasPermission(resource.data.studio_id, 'events:read_all')
+            || hasPermission(resource.data.studio_id, 'events:read_assigned')
+          )
         );
 
       allow create: if hasPermission(request.resource.data.studio_id, 'media:upload')
@@ -1581,11 +1603,14 @@ service cloud.firestore {
 
     // 10. Event-scoped biometric consent records (public create tied to active QR preview)
     match /consent_records/{consentId} {
-      allow read: if isActiveMember(resource.data.studio_id)
-        && (
-          hasPermission(resource.data.studio_id, 'audit:view')
-          || hasPermission(resource.data.studio_id, 'studio:manage')
-          || hasPermission(resource.data.studio_id, 'ai:review')
+      allow read: if isPlatformAdmin()
+        || (
+          isActiveMember(resource.data.studio_id)
+          && (
+            hasPermission(resource.data.studio_id, 'audit:view')
+            || hasPermission(resource.data.studio_id, 'studio:manage')
+            || hasPermission(resource.data.studio_id, 'ai:review')
+          )
         );
 
       allow create: if isValidConsentRecord(consentId, request.resource.data)
@@ -1596,7 +1621,8 @@ service cloud.firestore {
 
     // 11. Append-only audit logs
     match /audit_logs/{logId} {
-      allow read: if hasPermission(resource.data.studio_id, 'audit:view');
+      allow read: if isPlatformAdmin()
+        || hasPermission(resource.data.studio_id, 'audit:view');
 
       allow create: if isActiveMember(request.resource.data.studio_id)
         && isValidAuditLog(logId, request.resource.data)
@@ -1607,11 +1633,14 @@ service cloud.firestore {
 
     // 12. Stage 3 AI photo intelligence results (1:1 with media_asset_id)
     match /ai_results/{resultId} {
-      allow read: if isActiveMember(resource.data.studio_id)
-        && (
-          hasPermission(resource.data.studio_id, 'ai:review')
-          || hasPermission(resource.data.studio_id, 'events:read_all')
-          || hasPermission(resource.data.studio_id, 'events:read_assigned')
+      allow read: if isPlatformAdmin()
+        || (
+          isActiveMember(resource.data.studio_id)
+          && (
+            hasPermission(resource.data.studio_id, 'ai:review')
+            || hasPermission(resource.data.studio_id, 'events:read_all')
+            || hasPermission(resource.data.studio_id, 'events:read_assigned')
+          )
         );
 
       allow create: if (
@@ -1637,7 +1666,8 @@ service cloud.firestore {
 
     // 13. Published event-scoped gallery projection (deterministic ID: `${event_id}_${media_asset_id}`)
     match /gallery_items/{itemId} {
-      allow read: if isActiveMember(resource.data.studio_id)
+      allow read: if isPlatformAdmin()
+        || isActiveMember(resource.data.studio_id)
         || hasActiveMatchingQrPreview(resource.data);
 
       allow create: if (
@@ -1664,11 +1694,14 @@ service cloud.firestore {
 
     // 14. Guest match feedback / removal reports (public create tied to active QR preview)
     match /match_reports/{reportId} {
-      allow read: if isActiveMember(resource.data.studio_id)
-        && (
-          hasPermission(resource.data.studio_id, 'ai:review')
-          || hasPermission(resource.data.studio_id, 'studio:manage')
-          || hasPermission(resource.data.studio_id, 'audit:view')
+      allow read: if isPlatformAdmin()
+        || (
+          isActiveMember(resource.data.studio_id)
+          && (
+            hasPermission(resource.data.studio_id, 'ai:review')
+            || hasPermission(resource.data.studio_id, 'studio:manage')
+            || hasPermission(resource.data.studio_id, 'audit:view')
+          )
         );
 
       allow create: if isValidMatchReport(reportId, request.resource.data)

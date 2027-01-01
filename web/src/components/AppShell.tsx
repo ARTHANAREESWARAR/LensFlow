@@ -7,6 +7,7 @@ import {
   Camera,
   CalendarDays,
   ChevronDown,
+  Crown,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -16,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
-import { BRAND } from "@/config/brand";
+import { BRAND, isPlatformAdminEmail } from "@/config/brand";
 import { ROLE_LABELS } from "@/lib/domain/permissions";
 import { cn } from "@/lib/utils";
 import { PageLoader } from "./ui/primitives";
@@ -147,6 +148,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </Link>
             );
           })}
+
+          {isPlatformAdminEmail(firebaseUser.email) && (
+            <div className="pt-3 mt-3 border-t border-slate-100">
+              <p className="px-3 mb-1 text-[10px] font-semibold uppercase tracking-wider text-amber-600">
+                Owner Only
+              </p>
+              <Link
+                href="/admin"
+                onClick={() => setMobileOpen(false)}
+                className={cn(
+                  "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                  pathname.startsWith("/admin")
+                    ? "bg-amber-50 text-amber-800 ring-1 ring-amber-200"
+                    : "text-amber-700 hover:bg-amber-50"
+                )}
+              >
+                <Crown className="h-4 w-4" />
+                Platform Admin
+              </Link>
+            </div>
+          )}
         </nav>
 
         {/* User Footer */}

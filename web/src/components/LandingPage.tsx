@@ -261,8 +261,8 @@ export function LandingPage() {
                   <div className="pointer-events-none absolute left-8 top-12 h-24 w-24 rounded-xl border-2 border-emerald-400/80 shadow-[0_0_24px_rgba(52,211,153,0.4)]" />
 
                   <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent p-4">
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/90 px-2.5 py-1 text-[11px] font-bold text-white shadow-lg">
+                    <div className="flex items-center justify-end gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/95 px-2.5 py-1 text-[11px] font-bold text-white shadow-lg">
                         <ScanFace className="h-3.5 w-3.5" /> 96% Face Match
                       </span>
                       <span className="rounded-full bg-black/50 p-1.5 text-rose-400 backdrop-blur-md">
@@ -279,7 +279,7 @@ export function LandingPage() {
                 animate={{ opacity: 1, x: 0, y: 0 }}
                 transition={{ duration: 0.85, delay: 0.35 }}
                 style={{ ["--r" as string]: "5deg" }}
-                className="lf-float-slow absolute bottom-4 left-0 z-30 hidden w-[195px] overflow-hidden rounded-2xl border border-white/20 bg-slate-900 shadow-2xl sm:block lg:left-2"
+                className="lf-float-slow absolute -bottom-4 -left-4 z-30 hidden w-[180px] overflow-hidden rounded-2xl border border-white/20 bg-slate-900 shadow-2xl sm:block lg:-left-6"
               >
                 <div className="relative aspect-[4/3]">
                   <img
@@ -562,6 +562,7 @@ export function LandingPage() {
           </div>
           <Link
             href="/admin"
+            prefetch={false}
             className="font-medium text-slate-400 transition-colors hover:text-amber-300"
           >
             Owner Portal

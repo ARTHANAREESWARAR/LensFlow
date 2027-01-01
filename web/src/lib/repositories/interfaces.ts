@@ -1,4 +1,5 @@
 import type {
+  AIResult,
   AuditLog,
   ConsentRecord,
   EventPublicPreview,
@@ -6,9 +7,11 @@ import type {
   EventRecord,
   EventStatus,
   Invitation,
+  MatchReport,
   MediaAsset,
   MediaProcessingStatus,
   Permission,
+  PublishedGalleryItem,
   Studio,
   StudioMembership,
   StudioRole,
@@ -98,7 +101,34 @@ export interface MediaRepository {
 
 export interface ConsentRepository {
   record(consent: Omit<ConsentRecord, "id" | "created_at">): Promise<ConsentRecord>;
+  listByEvent(studioId: string, eventId: string): Promise<ConsentRecord[]>;
   withdraw(consentId: string): Promise<void>;
+}
+
+export interface AIResultRepository {
+  listByEvent(studioId: string, eventId: string): Promise<AIResult[]>;
+  upsert(result: AIResult): Promise<void>;
+  updateReview(
+    resultId: string,
+    patch: Partial<Pick<AIResult, "review_status" | "suggested_scene" | "tags" | "rank_override" | "published_to_gallery" | "notes">>
+  ): Promise<void>;
+}
+
+export interface GalleryRepository {
+  listPublishedByQrToken(
+    studioId: string,
+    eventId: string,
+    qrToken: string
+  ): Promise<PublishedGalleryItem[]>;
+  listPublishedByEvent(studioId: string, eventId: string): Promise<PublishedGalleryItem[]>;
+  publishItem(item: PublishedGalleryItem): Promise<void>;
+  unpublishItem(eventId: string, mediaAssetId: string): Promise<void>;
+}
+
+export interface MatchReportRepository {
+  create(report: Omit<MatchReport, "id" | "status" | "created_at">): Promise<MatchReport>;
+  listByEvent(studioId: string, eventId: string): Promise<MatchReport[]>;
+  updateStatus(reportId: string, status: MatchReport["status"]): Promise<void>;
 }
 
 export interface AuditLogRepository {
@@ -115,6 +145,9 @@ export interface DataRepositories {
   events: EventRepository;
   eventQrs: EventQRRepository;
   media: MediaRepository;
+  aiResults: AIResultRepository;
+  gallery: GalleryRepository;
+  matchReports: MatchReportRepository;
   consents: ConsentRepository;
   auditLogs: AuditLogRepository;
 }

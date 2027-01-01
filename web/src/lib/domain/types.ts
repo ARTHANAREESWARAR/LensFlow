@@ -239,7 +239,12 @@ export type AuditAction =
   | "qr.revoked"
   | "media.uploaded"
   | "media.deleted"
+  | "ai.scan_completed"
+  | "ai.review_updated"
+  | "gallery.published"
+  | "gallery.unpublished"
   | "guest.consent_recorded"
+  | "guest.match_reported"
   | "guest.qr_accessed";
 
 export interface AuditLog {
@@ -252,6 +257,85 @@ export interface AuditLog {
   target_type: string;
   target_id: string;
   metadata?: Record<string, string | number | boolean | null>;
+  created_at: string;
+}
+
+// ============================================================
+// Stage 3: AI Photo Intelligence & Guest Galleries
+// ============================================================
+
+export type QualityFlag =
+  | "blur"
+  | "low_light"
+  | "overexposed"
+  | "low_resolution"
+  | "duplicate_candidate"
+  | "possible_closed_eyes";
+
+export type AIReviewStatus = "pending" | "approved" | "flagged" | "excluded";
+
+export type SceneCategory =
+  | "Ceremony"
+  | "Reception"
+  | "Portraits"
+  | "Family"
+  | "Group"
+  | "Venue"
+  | "Candid";
+
+export interface AIResult {
+  id: string; // matches media_asset_id for 1:1 upsert
+  studio_id: string;
+  event_id: string;
+  media_asset_id: string;
+  quality_score: number; // 0..100
+  sharpness_score: number; // 0..100
+  exposure_score: number; // 0..100
+  resolution_width: number;
+  resolution_height: number;
+  quality_flags: QualityFlag[];
+  duplicate_group_id?: string;
+  perceptual_hash?: string;
+  suggested_scene: SceneCategory;
+  tags: string[];
+  estimated_faces: number;
+  rank_override?: number;
+  review_status: AIReviewStatus;
+  published_to_gallery: boolean;
+  analyzed_by: "client_canvas_v1" | "fastapi_worker_v1";
+  notes?: string;
+  analyzed_at: string;
+  updated_at: string;
+}
+
+export interface PublishedGalleryItem {
+  id: string; // `${event_id}_${media_asset_id}`
+  studio_id: string;
+  event_id: string;
+  qr_token: string; // scopes guest gallery read to active QR token
+  media_asset_id: string;
+  collection_id: string;
+  collection_name: string;
+  file_name: string;
+  thumbnail_url: string;
+  download_url?: string; // omitted if studio disallows downloads
+  suggested_scene: SceneCategory;
+  tags: string[];
+  quality_score: number;
+  estimated_faces: number;
+  published_at: string;
+}
+
+export interface MatchReport {
+  id: string;
+  studio_id: string;
+  event_id: string;
+  qr_token: string;
+  media_asset_id: string;
+  guest_session_id: string;
+  reason: "wrong_match" | "request_removal" | "other";
+  details?: string;
+  status: "open" | "reviewed" | "resolved";
   created_at: string;
 }
 

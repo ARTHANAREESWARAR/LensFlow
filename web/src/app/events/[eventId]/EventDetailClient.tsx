@@ -17,6 +17,7 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { AIIntelligenceTab } from "@/components/AIIntelligenceTab";
 import {
   Button,
   Card,
@@ -73,7 +74,7 @@ export function EventDetailClient() {
     }
   }, [params]);
   const { activeStudio, profile, can } = useAuth();
-  const [tab, setTab] = useState<"media" | "qr" | "details">("media");
+  const [tab, setTab] = useState<"media" | "ai" | "qr" | "details">("media");
   const [event, setEvent] = useState<EventRecord | null>(null);
   const [media, setMedia] = useState<MediaAsset[]>([]);
   const [qrs, setQrs] = useState<EventQR[]>([]);
@@ -442,6 +443,7 @@ export function EventDetailClient() {
       <div className="mt-6 flex gap-1 border-b border-slate-200">
         {[
           { id: "media", label: `Media Library (${media.length})` },
+          { id: "ai", label: "AI Intelligence" },
           { id: "qr", label: "Guest QR Access" },
           { id: "details", label: "Collections & Team" },
         ].map((t) => (
@@ -601,6 +603,20 @@ export function EventDetailClient() {
             </div>
           )}
         </div>
+      )}
+
+      {/* AI INTELLIGENCE TAB (Stage 3) */}
+      {tab === "ai" && (
+        <AIIntelligenceTab
+          event={event}
+          media={media}
+          activeQr={activeQr}
+          onMediaStatusUpdated={(assetId) =>
+            setMedia((prev) =>
+              prev.map((m) => (m.id === assetId ? { ...m, status: "ready" } : m))
+            )
+          }
+        />
       )}
 
       {/* QR TAB */}

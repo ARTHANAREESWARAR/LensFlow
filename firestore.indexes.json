@@ -50,6 +50,52 @@
         { "fieldPath": "studio_id", "order": "ASCENDING" },
         { "fieldPath": "created_at", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "ai_results",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "studio_id", "order": "ASCENDING" },
+        { "fieldPath": "event_id", "order": "ASCENDING" },
+        { "fieldPath": "quality_score", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "gallery_items",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "studio_id", "order": "ASCENDING" },
+        { "fieldPath": "event_id", "order": "ASCENDING" },
+        { "fieldPath": "qr_token", "order": "ASCENDING" },
+        { "fieldPath": "quality_score", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "gallery_items",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "studio_id", "order": "ASCENDING" },
+        { "fieldPath": "event_id", "order": "ASCENDING" },
+        { "fieldPath": "quality_score", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "match_reports",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "studio_id", "order": "ASCENDING" },
+        { "fieldPath": "event_id", "order": "ASCENDING" },
+        { "fieldPath": "created_at", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "consent_records",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "studio_id", "order": "ASCENDING" },
+        { "fieldPath": "event_id", "order": "ASCENDING" },
+        { "fieldPath": "created_at", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

@@ -191,11 +191,70 @@ rules_version = '2';
 //     - event_id: string (optional, valid ID)
 //     - actor_user_id: string (required, == request.auth.uid)
 //     - actor_name: string (required, 1..120 chars)
-//     - action: enum AuditAction
+//     - action: enum AuditAction (includes Stage 3 AI & gallery actions)
 //     - target_type: string (required, 1..60 chars)
 //     - target_id: string (required, 1..128 chars)
 //     - metadata: map (optional, <= 20 keys)
 //     - created_at: string (required, ISO-8601 UTC string)
+//
+// Collection: ai_results/{resultId}
+//   Document ID: matches media_asset_id (1:1 upsert)
+//   Fields:
+//     - id: string (required, immutable, == resultId)
+//     - studio_id: string (required, immutable, valid ID)
+//     - event_id: string (required, immutable, valid ID)
+//     - media_asset_id: string (required, immutable, == resultId)
+//     - quality_score: int (required, 0..100)
+//     - sharpness_score: int (required, 0..100)
+//     - exposure_score: int (required, 0..100)
+//     - resolution_width: int (required, 1..100000)
+//     - resolution_height: int (required, 1..100000)
+//     - quality_flags: list<QualityFlag> (required, <= 10 items)
+//     - duplicate_group_id: string (optional, <= 64 chars)
+//     - perceptual_hash: string (optional, <= 64 chars)
+//     - suggested_scene: enum SceneCategory
+//     - tags: list (required, <= 20 items)
+//     - estimated_faces: int (required, 0..500)
+//     - rank_override: int (optional, 0..10000)
+//     - review_status: enum ('pending'|'approved'|'flagged'|'excluded')
+//     - published_to_gallery: bool (required)
+//     - analyzed_by: enum ('client_canvas_v1'|'fastapi_worker_v1')
+//     - notes: string (optional, <= 1000 chars)
+//     - analyzed_at: string (required, ISO-8601 UTC string)
+//     - updated_at: string (required, ISO-8601 UTC string)
+//
+// Collection: gallery_items/{itemId}
+//   Document ID: `${event_id}_${media_asset_id}` (published event-scoped projection)
+//   Fields:
+//     - id: string (required, immutable, == itemId)
+//     - studio_id: string (required, immutable, valid ID)
+//     - event_id: string (required, immutable, valid ID)
+//     - qr_token: string (required, valid token)
+//     - media_asset_id: string (required, immutable, valid ID)
+//     - collection_id: string (required, valid ID)
+//     - collection_name: string (required, 1..120 chars)
+//     - file_name: string (required, 1..255 chars)
+//     - thumbnail_url: string (required, valid http(s) URL, <= 2048 chars)
+//     - download_url: string (optional, valid http(s) URL, <= 2048 chars)
+//     - suggested_scene: enum SceneCategory
+//     - tags: list (required, <= 20 items)
+//     - quality_score: int (required, 0..100)
+//     - estimated_faces: int (required, 0..500)
+//     - published_at: string (required, ISO-8601 UTC string)
+//
+// Collection: match_reports/{reportId}
+//   Document ID: report UUID/ID (public create tied to active QR preview)
+//   Fields:
+//     - id: string (required, immutable, == reportId)
+//     - studio_id: string (required, immutable, valid ID, matches preview)
+//     - event_id: string (required, immutable, valid ID, matches preview)
+//     - qr_token: string (required, immutable, valid token, active preview exists)
+//     - media_asset_id: string (required, immutable, valid ID)
+//     - guest_session_id: string (required, immutable, valid token)
+//     - reason: enum ('wrong_match'|'request_removal'|'other', immutable)
+//     - details: string (optional, immutable, <= 1000 chars)
+//     - status: enum ('open'|'reviewed'|'resolved'; must be 'open' on create)
+//     - created_at: string (required, immutable, ISO-8601 UTC string)
 //
 // ===============================================================
 
@@ -442,8 +501,36 @@ service cloud.firestore {
         'qr.revoked',
         'media.uploaded',
         'media.deleted',
+        'ai.scan_completed',
+        'ai.review_updated',
+        'gallery.published',
+        'gallery.unpublished',
         'guest.consent_recorded',
+        'guest.match_reported',
         'guest.qr_accessed'
+      ];
+    }
+
+    function validQualityFlags() {
+      return [
+        'blur',
+        'low_light',
+        'overexposed',
+        'low_resolution',
+        'duplicate_candidate',
+        'possible_closed_eyes'
+      ];
+    }
+
+    function validSceneCategories() {
+      return [
+        'Ceremony',
+        'Reception',
+        'Portraits',
+        'Family',
+        'Group',
+        'Venue',
+        'Candid'
       ];
     }
 
@@ -1017,6 +1104,174 @@ service cloud.firestore {
         && isValidIsoDateString(data.created_at);
     }
 
+    function isValidAiResult(resultId, data) {
+      let allowed = [
+        'id',
+        'studio_id',
+        'event_id',
+        'media_asset_id',
+        'quality_score',
+        'sharpness_score',
+        'exposure_score',
+        'resolution_width',
+        'resolution_height',
+        'quality_flags',
+        'duplicate_group_id',
+        'perceptual_hash',
+        'suggested_scene',
+        'tags',
+        'estimated_faces',
+        'rank_override',
+        'review_status',
+        'published_to_gallery',
+        'analyzed_by',
+        'notes',
+        'analyzed_at',
+        'updated_at'
+      ];
+      let required = [
+        'id',
+        'studio_id',
+        'event_id',
+        'media_asset_id',
+        'quality_score',
+        'sharpness_score',
+        'exposure_score',
+        'resolution_width',
+        'resolution_height',
+        'quality_flags',
+        'suggested_scene',
+        'tags',
+        'estimated_faces',
+        'review_status',
+        'published_to_gallery',
+        'analyzed_by',
+        'analyzed_at',
+        'updated_at'
+      ];
+      return hasOnlyFields(data, allowed)
+        && hasAllFields(data, required)
+        && isValidId(resultId)
+        && data.id == resultId
+        && data.media_asset_id == resultId
+        && isValidId(data.studio_id)
+        && isValidId(data.event_id)
+        && isValidIntInRange(data.quality_score, 0, 100)
+        && isValidIntInRange(data.sharpness_score, 0, 100)
+        && isValidIntInRange(data.exposure_score, 0, 100)
+        && isValidIntInRange(data.resolution_width, 1, 100000)
+        && isValidIntInRange(data.resolution_height, 1, 100000)
+        && data.quality_flags is list
+        && data.quality_flags.size() <= 10
+        && data.quality_flags.hasOnly(validQualityFlags())
+        && isOptionalString(data, 'duplicate_group_id', 0, 64)
+        && isOptionalString(data, 'perceptual_hash', 0, 64)
+        && data.suggested_scene in validSceneCategories()
+        && data.tags is list && data.tags.size() <= 20
+        && isValidIntInRange(data.estimated_faces, 0, 500)
+        && isOptionalIntInRange(data, 'rank_override', 0, 10000)
+        && data.review_status in ['pending', 'approved', 'flagged', 'excluded']
+        && data.published_to_gallery is bool
+        && data.analyzed_by in ['client_canvas_v1', 'fastapi_worker_v1']
+        && isOptionalString(data, 'notes', 0, 1000)
+        && isValidIsoDateString(data.analyzed_at)
+        && isValidIsoDateString(data.updated_at);
+    }
+
+    function isValidGalleryItem(itemId, data) {
+      let allowed = [
+        'id',
+        'studio_id',
+        'event_id',
+        'qr_token',
+        'media_asset_id',
+        'collection_id',
+        'collection_name',
+        'file_name',
+        'thumbnail_url',
+        'download_url',
+        'suggested_scene',
+        'tags',
+        'quality_score',
+        'estimated_faces',
+        'published_at'
+      ];
+      let required = [
+        'id',
+        'studio_id',
+        'event_id',
+        'qr_token',
+        'media_asset_id',
+        'collection_id',
+        'collection_name',
+        'file_name',
+        'thumbnail_url',
+        'suggested_scene',
+        'tags',
+        'quality_score',
+        'estimated_faces',
+        'published_at'
+      ];
+      return hasOnlyFields(data, allowed)
+        && hasAllFields(data, required)
+        && isValidId(itemId)
+        && isValidId(data.studio_id)
+        && isValidId(data.event_id)
+        && isValidId(data.media_asset_id)
+        && itemId == data.event_id + '_' + data.media_asset_id
+        && data.id == itemId
+        && isValidToken(data.qr_token)
+        && isValidId(data.collection_id)
+        && isValidString(data.collection_name, 1, 120)
+        && isValidString(data.file_name, 1, 255)
+        && isValidUrl(data.thumbnail_url)
+        && isOptionalUrl(data, 'download_url')
+        && data.suggested_scene in validSceneCategories()
+        && data.tags is list && data.tags.size() <= 20
+        && isValidIntInRange(data.quality_score, 0, 100)
+        && isValidIntInRange(data.estimated_faces, 0, 500)
+        && isValidIsoDateString(data.published_at);
+    }
+
+    function isValidMatchReport(reportId, data) {
+      let allowed = [
+        'id',
+        'studio_id',
+        'event_id',
+        'qr_token',
+        'media_asset_id',
+        'guest_session_id',
+        'reason',
+        'details',
+        'status',
+        'created_at'
+      ];
+      let required = [
+        'id',
+        'studio_id',
+        'event_id',
+        'qr_token',
+        'media_asset_id',
+        'guest_session_id',
+        'reason',
+        'status',
+        'created_at'
+      ];
+      return hasOnlyFields(data, allowed)
+        && hasAllFields(data, required)
+        && isValidId(reportId)
+        && data.id == reportId
+        && isValidId(data.studio_id)
+        && isValidId(data.event_id)
+        && isValidToken(data.qr_token)
+        && isValidId(data.media_asset_id)
+        && isValidToken(data.guest_session_id)
+        && data.reason in ['wrong_match', 'request_removal', 'other']
+        && isOptionalString(data, 'details', 0, 1000)
+        && data.status in ['open', 'reviewed', 'resolved']
+        && isValidIsoDateString(data.created_at);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -1260,6 +1515,7 @@ service cloud.firestore {
         && (
           hasPermission(resource.data.studio_id, 'audit:view')
           || hasPermission(resource.data.studio_id, 'studio:manage')
+          || hasPermission(resource.data.studio_id, 'ai:review')
         );
 
       allow create: if isValidConsentRecord(consentId, request.resource.data)
@@ -1279,7 +1535,87 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // 12. Default catch-all deny
+    // 12. Stage 3 AI photo intelligence results (1:1 with media_asset_id)
+    match /ai_results/{resultId} {
+      allow read: if isActiveMember(resource.data.studio_id)
+        && (
+          hasPermission(resource.data.studio_id, 'ai:review')
+          || hasPermission(resource.data.studio_id, 'events:read_all')
+          || hasPermission(resource.data.studio_id, 'events:read_assigned')
+        );
+
+      allow create: if (
+          hasPermission(request.resource.data.studio_id, 'ai:review')
+          || hasPermission(request.resource.data.studio_id, 'media:upload')
+        )
+        && isValidAiResult(resultId, request.resource.data);
+
+      allow update: if (
+          hasPermission(resource.data.studio_id, 'ai:review')
+          || hasPermission(resource.data.studio_id, 'media:upload')
+        )
+        && isValidAiResult(resultId, request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'id',
+          'media_asset_id',
+          'studio_id',
+          'event_id'
+        ]);
+
+      allow delete: if hasPermission(resource.data.studio_id, 'media:delete');
+    }
+
+    // 13. Published event-scoped gallery projection (deterministic ID: `${event_id}_${media_asset_id}`)
+    match /gallery_items/{itemId} {
+      allow read: if isActiveMember(resource.data.studio_id)
+        || hasActiveMatchingQrPreview(resource.data);
+
+      allow create: if (
+          hasPermission(request.resource.data.studio_id, 'galleries:publish')
+          || hasPermission(request.resource.data.studio_id, 'ai:review')
+        )
+        && isValidGalleryItem(itemId, request.resource.data);
+
+      allow update: if (
+          hasPermission(resource.data.studio_id, 'galleries:publish')
+          || hasPermission(resource.data.studio_id, 'ai:review')
+        )
+        && isValidGalleryItem(itemId, request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'id',
+          'studio_id',
+          'event_id',
+          'media_asset_id'
+        ]);
+
+      allow delete: if hasPermission(resource.data.studio_id, 'galleries:publish')
+        || hasPermission(resource.data.studio_id, 'ai:review');
+    }
+
+    // 14. Guest match feedback / removal reports (public create tied to active QR preview)
+    match /match_reports/{reportId} {
+      allow read: if isActiveMember(resource.data.studio_id)
+        && (
+          hasPermission(resource.data.studio_id, 'ai:review')
+          || hasPermission(resource.data.studio_id, 'studio:manage')
+          || hasPermission(resource.data.studio_id, 'audit:view')
+        );
+
+      allow create: if isValidMatchReport(reportId, request.resource.data)
+        && request.resource.data.status == 'open'
+        && hasActiveMatchingQrPreview(request.resource.data);
+
+      allow update: if (
+          hasPermission(resource.data.studio_id, 'ai:review')
+          || hasPermission(resource.data.studio_id, 'studio:manage')
+        )
+        && isValidMatchReport(reportId, request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+
+      allow delete: if false;
+    }
+
+    // 15. Default catch-all deny
     match /{document=**} {
       allow read, write: if false;
     }

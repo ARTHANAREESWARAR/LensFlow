@@ -15,6 +15,7 @@ import {
 } from "firebase/firestore";
 import { getFirebaseServices } from "@/lib/firebase/client";
 import type {
+  AIResult,
   AuditLog,
   ConsentRecord,
   EventPublicPreview,
@@ -22,9 +23,11 @@ import type {
   EventRecord,
   EventStatus,
   Invitation,
+  MatchReport,
   MediaAsset,
   MediaProcessingStatus,
   Permission,
+  PublishedGalleryItem,
   Studio,
   StudioMembership,
   StudioRole,
@@ -46,6 +49,9 @@ export const COLLECTIONS = {
   eventQrs: "event_qrs",
   eventQrPreviews: "event_qr_previews",
   mediaAssets: "media_assets",
+  aiResults: "ai_results",
+  galleryItems: "gallery_items",
+  matchReports: "match_reports",
   consentRecords: "consent_records",
   auditLogs: "audit_logs",
 } as const;
@@ -479,6 +485,124 @@ export function createFirebaseRepositories(): DataRepositories {
       },
     },
 
+    aiResults: {
+      async listByEvent(studioId: string, eventId: string): Promise<AIResult[]> {
+        const q = query(
+          collection(getDb(), COLLECTIONS.aiResults),
+          where("studio_id", "==", studioId),
+          where("event_id", "==", eventId),
+          orderBy("quality_score", "desc")
+        );
+        const snap = await getDocs(q);
+        return snap.docs.map((d) => d.data() as AIResult);
+      },
+      async upsert(result: AIResult): Promise<void> {
+        await setDoc(
+          doc(getDb(), COLLECTIONS.aiResults, result.id),
+          stripUndefined(result),
+          { merge: true }
+        );
+      },
+      async updateReview(
+        resultId: string,
+        patch: Partial<
+          Pick<
+            AIResult,
+            | "review_status"
+            | "suggested_scene"
+            | "tags"
+            | "rank_override"
+            | "published_to_gallery"
+            | "notes"
+          >
+        >
+      ): Promise<void> {
+        await updateDoc(
+          doc(getDb(), COLLECTIONS.aiResults, resultId),
+          stripUndefined({ ...patch, updated_at: nowIso() })
+        );
+      },
+    },
+
+    gallery: {
+      async listPublishedByQrToken(
+        studioId: string,
+        eventId: string,
+        qrToken: string
+      ): Promise<PublishedGalleryItem[]> {
+        const q = query(
+          collection(getDb(), COLLECTIONS.galleryItems),
+          where("studio_id", "==", studioId),
+          where("event_id", "==", eventId),
+          where("qr_token", "==", qrToken),
+          orderBy("quality_score", "desc")
+        );
+        const snap = await getDocs(q);
+        return snap.docs.map((d) => d.data() as PublishedGalleryItem);
+      },
+      async listPublishedByEvent(
+        studioId: string,
+        eventId: string
+      ): Promise<PublishedGalleryItem[]> {
+        const q = query(
+          collection(getDb(), COLLECTIONS.galleryItems),
+          where("studio_id", "==", studioId),
+          where("event_id", "==", eventId),
+          orderBy("quality_score", "desc")
+        );
+        const snap = await getDocs(q);
+        return snap.docs.map((d) => d.data() as PublishedGalleryItem);
+      },
+      async publishItem(item: PublishedGalleryItem): Promise<void> {
+        await setDoc(
+          doc(getDb(), COLLECTIONS.galleryItems, item.id),
+          stripUndefined(item)
+        );
+      },
+      async unpublishItem(eventId: string, mediaAssetId: string): Promise<void> {
+        await deleteDoc(
+          doc(getDb(), COLLECTIONS.galleryItems, `${eventId}_${mediaAssetId}`)
+        );
+      },
+    },
+
+    matchReports: {
+      async create(
+        input: Omit<MatchReport, "id" | "status" | "created_at">
+      ): Promise<MatchReport> {
+        const id = generateId();
+        const report: MatchReport = {
+          ...input,
+          id,
+          status: "open",
+          created_at: nowIso(),
+        };
+        await setDoc(
+          doc(getDb(), COLLECTIONS.matchReports, id),
+          stripUndefined(report)
+        );
+        return report;
+      },
+      async listByEvent(studioId: string, eventId: string): Promise<MatchReport[]> {
+        const q = query(
+          collection(getDb(), COLLECTIONS.matchReports),
+          where("studio_id", "==", studioId),
+          where("event_id", "==", eventId),
+          orderBy("created_at", "desc")
+        );
+        const snap = await getDocs(q);
+        return snap.docs.map((d) => d.data() as MatchReport);
+      },
+      async updateStatus(
+        reportId: string,
+        status: MatchReport["status"]
+      ): Promise<void> {
+        await updateDoc(doc(getDb(), COLLECTIONS.matchReports, reportId), {
+          status,
+        });
+      },
+    },
+
     consents: {
       async record(
         input: Omit<ConsentRecord, "id" | "created_at">
@@ -494,6 +618,19 @@ export function createFirebaseRepositories(): DataRepositories {
           stripUndefined(record as unknown as Record<string, unknown>)
         );
         return record;
+      },
+      async listByEvent(
+        studioId: string,
+        eventId: string
+      ): Promise<ConsentRecord[]> {
+        const q = query(
+          collection(getDb(), COLLECTIONS.consentRecords),
+          where("studio_id", "==", studioId),
+          where("event_id", "==", eventId),
+          orderBy("created_at", "desc")
+        );
+        const snap = await getDocs(q);
+        return snap.docs.map((d) => d.data() as ConsentRecord);
       },
       async withdraw(consentId: string): Promise<void> {
         await updateDoc(doc(getDb(), COLLECTIONS.consentRecords, consentId), {

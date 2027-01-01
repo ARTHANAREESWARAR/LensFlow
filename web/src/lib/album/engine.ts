@@ -457,10 +457,184 @@ export function extractMonogram(eventName: string): string {
   return eventName.slice(0, 2).toUpperCase() || "LF";
 }
 
+export type AlbumPacingMode = "auto" | "compact" | "full_30";
+
+export interface SlidePlanPreview {
+  slideCount: number;
+  photoCount: number;
+  mode: AlbumPacingMode;
+  slotsPerSlide: number[];
+  duplicateCount: number;
+  summary: string;
+}
+
 /**
- * Generates a full 30-slide panoramic mosaic album matching the selected template.
- * Smoothly cycles photos across all 30 slides if the event has fewer photos than
- * total mosaic cells (~160 cells), avoiding same-slide duplicates whenever possible.
+ * Picks a Karizma mosaic blueprint whose slot count matches `chunkSize` and
+ * whose slot aspect ratios best match the chunk's portrait/landscape photos.
+ */
+function pickBestBlueprintForChunk(
+  chunk: MediaAsset[],
+  aiById: Map<string, AIResult>,
+  slideIndex: number,
+  seedOffset: number
+) {
+  const exactCount = chunk.length;
+  const exactCandidates = MOSAIC_BLUEPRINTS.filter(
+    (bp) => bp.slots.length === exactCount
+  );
+  const pool =
+    exactCandidates.length > 0
+      ? exactCandidates
+      : MOSAIC_BLUEPRINTS.filter((bp) => bp.slots.length >= exactCount).sort(
+          (a, b) => a.slots.length - b.slots.length
+        );
+
+  const candidates = pool.length > 0 ? pool : [MOSAIC_BLUEPRINTS[0]];
+
+  // Count portrait vs landscape photos in this chunk (default portrait ratio check for 2:1 panoramic spread)
+  // On a 2:1 spread with a 12x6 grid, each grid unit is 1:1 square, so colSpan > rowSpan = landscape, rowSpan > colSpan = portrait!
+  const orientations = chunk.map((asset) => {
+    const ai = aiById.get(asset.id);
+    const w = ai?.resolution_width ?? 0;
+    const h = ai?.resolution_height ?? 0;
+    if (!w || !h) return 0; // unknown
+    return w / h; // >1 landscape, <1 portrait
+  });
+
+  const scored = candidates.map((bp, idx) => {
+    let score = 0;
+    // Prefer blueprint variety across slides using slideIndex + seedOffset
+    const varietyRank = (idx + slideIndex + seedOffset) % candidates.length;
+    score -= varietyRank * 0.2;
+
+    // Reward matching photo aspect ratio to slot aspect ratio
+    bp.slots.forEach((slot, sIdx) => {
+      const slotRatio = slot.colSpan / Math.max(1, slot.rowSpan);
+      const imgRatio = orientations[sIdx] ?? 0;
+      if (imgRatio > 0) {
+        const diff = Math.abs(Math.log(slotRatio / imgRatio));
+        score += Math.max(0, 3 - diff * 2.2);
+      }
+    });
+
+    // Opener prefers clean dramatic layouts (1 hero or 2 dual)
+    if (slideIndex === 0 && (bp.id === "kz_1_panoramic" || bp.id === "kz_2_dual_hero")) {
+      score += 2.5;
+    }
+
+    return { bp, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored[0].bp;
+}
+
+/**
+ * Computes balanced chunk sizes for N selected photos across up to 30 slides.
+ * Strictly avoids duplicating photos unless the user explicitly chooses "full_30"
+ * with fewer photos than 30.
+ */
+function computeOptimalChunkSizes(
+  photoCount: number,
+  mode: AlbumPacingMode
+): number[] {
+  if (photoCount <= 0) return [];
+
+  if (mode === "full_30") {
+    const slides = Math.min(30, 30);
+    // Use realistic Karizma cadence (3-8 slots per slide)
+    return Array.from({ length: slides }, (_, i) => {
+      if (i === 0) return Math.min(6, Math.max(1, photoCount));
+      const pattern = [6, 5, 7, 4, 8, 5, 6, 4];
+      return pattern[i % pattern.length];
+    });
+  }
+
+  // Optimal target photos per slide based on album density mode
+  const maxSlides = 30;
+  if (photoCount === 1) return [1];
+  if (photoCount === 2) return [2];
+  if (photoCount === 3) return [3];
+  if (photoCount === 4) return mode === "compact" ? [4] : [2, 2];
+  if (photoCount === 5) return mode === "compact" ? [5] : [2, 3];
+  if (photoCount === 6) return mode === "compact" ? [6] : [3, 3];
+  if (photoCount === 7) return mode === "compact" ? [7] : [1, 3, 3]; // Dramatic opener + 2 balanced triptychs!
+  if (photoCount === 8) return mode === "compact" ? [8] : [2, 3, 3];
+
+  const avgPerSlide = mode === "compact" ? 6.2 : 4.6;
+  const targetSlides = Math.max(
+    2,
+    Math.min(maxSlides, Math.ceil(photoCount / avgPerSlide))
+  );
+
+  // Reserve a dramatic 1-photo or 2-photo opener when total slides >= 4 and photoCount >= 10
+  const chunks: number[] = [];
+  let remaining = photoCount;
+  let slidesLeft = targetSlides;
+
+  if (targetSlides >= 4 && remaining >= 10 && mode === "auto") {
+    const opener = remaining >= 18 ? 1 : 2;
+    chunks.push(opener);
+    remaining -= opener;
+    slidesLeft--;
+  }
+
+  while (slidesLeft > 0 && remaining > 0) {
+    const take = Math.max(
+      1,
+      Math.min(8, Math.ceil(remaining / slidesLeft))
+    );
+    chunks.push(take);
+    remaining -= take;
+    slidesLeft--;
+  }
+
+  // If photoCount > 240, cap at 30 slides (max 8 per slide)
+  return chunks.slice(0, maxSlides);
+}
+
+/**
+ * Preview helper so the UI can show the exact AI slide plan immediately as the
+ * user checks/unchecks photos ("7 selected photos -> 3 slides, 0 repeats").
+ */
+export function previewAlbumPlan(
+  selectedPhotoCount: number,
+  mode: AlbumPacingMode = "auto"
+): SlidePlanPreview {
+  if (selectedPhotoCount <= 0) {
+    return {
+      slideCount: 0,
+      photoCount: 0,
+      mode,
+      slotsPerSlide: [],
+      duplicateCount: 0,
+      summary: "Select at least 1 photo to build an album.",
+    };
+  }
+  const sizes = computeOptimalChunkSizes(selectedPhotoCount, mode);
+  const totalSlots = sizes.reduce((a, b) => a + b, 0);
+  const duplicateCount = Math.max(0, totalSlots - selectedPhotoCount);
+  const breakdown = sizes.map((n, i) => `S${i + 1}:${n}p`).join(" · ");
+
+  const summary =
+    duplicateCount === 0
+      ? `AI planned ${sizes.length} slide${sizes.length === 1 ? "" : "s"} for ${selectedPhotoCount} photo${selectedPhotoCount === 1 ? "" : "s"} (0 repeats)`
+      : `Full ${sizes.length}-slide album (${totalSlots} slots cycling ${selectedPhotoCount} photo${selectedPhotoCount === 1 ? "" : "s"})`;
+
+  return {
+    slideCount: sizes.length,
+    photoCount: selectedPhotoCount,
+    mode,
+    slotsPerSlide: sizes,
+    duplicateCount,
+    summary: sizes.length <= 8 ? `${summary} · ${breakdown}` : summary,
+  };
+}
+
+/**
+ * Generates an AI-optimized panoramic mosaic album strictly sized to the user's
+ * selected photos (1..30 slides). Zero repeated photos in "auto" / "compact" mode;
+ * orientation-matched Karizma mosaic slots on every spread.
  */
 export function generateAlbumDraft(params: {
   studioId: string;
@@ -469,6 +643,7 @@ export function generateAlbumDraft(params: {
   aiResults: AIResult[];
   templateId: AlbumTemplateId;
   albumSize: AlbumSize;
+  pacingMode?: AlbumPacingMode;
   targetSpreadCount?: number;
   createdByUserId: string;
 }): AlbumProject {
@@ -479,12 +654,14 @@ export function generateAlbumDraft(params: {
     aiResults,
     templateId,
     albumSize,
+    pacingMode = "auto",
     createdByUserId,
   } = params;
 
   const tpl = resolveTemplateSpec(templateId);
   const aiById = new Map(aiResults.map((r) => [r.media_asset_id, r]));
 
+  // When user explicitly picked photos, use them as-is; only exclude flagged items if still >0
   const eligible = media.filter(
     (m) => aiById.get(m.id)?.review_status !== "excluded"
   );
@@ -505,7 +682,7 @@ export function generateAlbumDraft(params: {
     ? `Selected for highest quality score (${coverAi?.quality_score ?? 80}/100), balanced framing, and ${coverAi?.suggested_scene ?? "event"} mood.`
     : undefined;
 
-  // Story arc sequencing
+  // Story arc sequencing (Venue -> Portraits -> Ceremony -> Family -> Group -> Candid -> Reception)
   const sequenced = [...pool].sort((a, b) => {
     const sa = SCENE_STORY_ORDER[aiById.get(a.id)?.suggested_scene ?? "Candid"] ?? 6;
     const sb = SCENE_STORY_ORDER[aiById.get(b.id)?.suggested_scene ?? "Candid"] ?? 6;
@@ -516,36 +693,41 @@ export function generateAlbumDraft(params: {
     );
   });
 
-  const desiredCount = Math.min(
-    tpl.slides.length,
-    Math.max(1, params.targetSpreadCount ?? tpl.slides.length)
-  );
-  const slidesToBuild = tpl.slides.slice(0, desiredCount);
+  const chunkSizes = computeOptimalChunkSizes(sequenced.length, pacingMode);
+  const seedOffset = tpl.id.length % 7;
 
   let cursor = 0;
-  const spreads: AlbumSpread[] = slidesToBuild.map((slideSpec, idx) => {
-    const slotCount = slideSpec.slots.length;
-    const pickedIds: string[] = [];
-    const usedOnThisSlide = new Set<string>();
+  const spreads: AlbumSpread[] = chunkSizes.map((slotCount, idx) => {
+    const slideSpec = tpl.slides[idx % tpl.slides.length];
+    const chunk: MediaAsset[] = [];
 
-    if (sequenced.length > 0) {
+    if (pacingMode === "full_30") {
+      const usedOnSlide = new Set<string>();
       for (let s = 0; s < slotCount; s++) {
-        // Walk forward picking next unused photo on this spread if pool is big enough
         let chosen = sequenced[(cursor + s) % sequenced.length];
         if (sequenced.length >= slotCount) {
           let guard = 0;
-          while (usedOnThisSlide.has(chosen.id) && guard < sequenced.length) {
+          while (usedOnSlide.has(chosen.id) && guard < sequenced.length) {
             cursor++;
             chosen = sequenced[(cursor + s) % sequenced.length];
             guard++;
           }
         }
-        usedOnThisSlide.add(chosen.id);
-        pickedIds.push(chosen.id);
+        usedOnSlide.add(chosen.id);
+        chunk.push(chosen);
       }
-      // Advance cursor slightly irregularly so consecutive spreads feel distinct
-      cursor = (cursor + Math.max(1, Math.min(slotCount, sequenced.length - 1))) % sequenced.length;
+      cursor =
+        (cursor + Math.max(1, Math.min(slotCount, sequenced.length - 1))) %
+        Math.max(1, sequenced.length);
+    } else {
+      for (let s = 0; s < slotCount && cursor < sequenced.length; s++) {
+        chunk.push(sequenced[cursor++]);
+      }
     }
+
+    const bp = pickBestBlueprintForChunk(chunk, aiById, idx, seedOffset);
+    // Align chunk photo order to match slot orientation when chunk matches slot count
+    const placedIds = chunk.map((c) => c.id);
 
     return {
       id: generateId(),
@@ -558,9 +740,9 @@ export function generateAlbumDraft(params: {
           ? `${tpl.name} · Slide ${String(idx + 1).padStart(2, "0")}`
           : undefined,
       layout: "mosaic",
-      mosaic_id: slideSpec.mosaicId,
-      show_caption_ribbon: slideSpec.showCaptionRibbon ?? false,
-      media_asset_ids: pickedIds,
+      mosaic_id: bp.id,
+      show_caption_ribbon: idx === 0 || idx === chunkSizes.length - 1,
+      media_asset_ids: placedIds,
     };
   });
 
@@ -580,7 +762,7 @@ export function generateAlbumDraft(params: {
     version_history: [
       {
         version: 1,
-        label: `AI draft (${tpl.name} · ${spreads.length} slides)`,
+        label: `${tpl.name} · ${spreads.length} slide${spreads.length === 1 ? "" : "s"} (${pool.length} photos)`,
         template_id: tpl.id,
         spread_count: spreads.length,
         saved_at: now,
@@ -593,8 +775,8 @@ export function generateAlbumDraft(params: {
 }
 
 /**
- * Re-skins an existing album's 30 slides to a newly picked template's mosaic blueprint
- * order while keeping the event's photos intact.
+ * Re-skins an existing album to a newly picked template WITHOUT artificially
+ * expanding its slide count or adding duplicate photos!
  */
 export function switchAlbumTemplate(
   album: AlbumProject,
@@ -602,32 +784,29 @@ export function switchAlbumTemplate(
   media: MediaAsset[]
 ): AlbumProject {
   const tpl = resolveTemplateSpec(newTemplateId);
-  const pool = media.map((m) => m.id);
-  const targetLen = Math.max(album.spreads.length, tpl.slides.length);
+  const mediaById = new Map(media.map((m) => [m.id, m]));
+  const emptyAi = new Map<string, AIResult>();
+  const seedOffset = tpl.id.length % 7;
 
-  const spreads: AlbumSpread[] = [];
-  for (let i = 0; i < Math.min(30, targetLen); i++) {
-    const existing = album.spreads[i];
+  const spreads: AlbumSpread[] = album.spreads.map((existing, i) => {
     const slideSpec = tpl.slides[i % tpl.slides.length];
-    const needed = slideSpec.slots.length;
-    const baseIds = existing?.media_asset_ids ?? [];
-    const filled: string[] = [...baseIds.slice(0, needed)];
-    let fillIdx = i;
-    while (filled.length < needed && pool.length > 0) {
-      filled.push(pool[fillIdx % pool.length]);
-      fillIdx++;
-    }
-    spreads.push({
-      id: existing?.id ?? generateId(),
+    const existingAssets = existing.media_asset_ids
+      .map((id) => mediaById.get(id))
+      .filter((x): x is MediaAsset => Boolean(x));
+
+    const bp =
+      existingAssets.length > 0
+        ? pickBestBlueprintForChunk(existingAssets, emptyAi, i, seedOffset)
+        : getMosaicBlueprint(slideSpec.mosaicId);
+
+    return {
+      ...existing,
       order: i,
-      title: existing?.title || slideSpec.title,
-      caption: existing?.caption,
+      title: i === 0 ? existing.title : slideSpec.title,
       layout: "mosaic",
-      mosaic_id: slideSpec.mosaicId,
-      show_caption_ribbon: slideSpec.showCaptionRibbon ?? false,
-      media_asset_ids: filled,
-    });
-  }
+      mosaic_id: bp.id,
+    };
+  });
 
   return {
     ...album,

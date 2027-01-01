@@ -30,9 +30,11 @@ import {
   exportAlbumToPdf,
   generateAlbumDraft,
   getMosaicBlueprint,
+  previewAlbumPlan,
   resolveTemplateSpec,
   switchAlbumTemplate,
   validateAlbumQuality,
+  type AlbumPacingMode,
   type AlbumTemplateSpec,
 } from "@/lib/album/engine";
 import {
@@ -156,6 +158,12 @@ export function AlbumDesignerTab({
   const [templateSearch, setTemplateSearch] = useState("");
   const [showTemplateBrowser, setShowTemplateBrowser] = useState(true);
 
+  // User-selected photos & AI pacing mode (decides optimal slides 1..30)
+  const [selectedPhotoIds, setSelectedPhotoIds] = useState<Set<string>>(() => new Set());
+  const [photoSelectionInitialized, setPhotoSelectionInitialized] = useState(false);
+  const [showPhotoPicker, setShowPhotoPicker] = useState(true);
+  const [pacingMode, setPacingMode] = useState<AlbumPacingMode>("auto");
+
   // Viewer mode: 3D physical folding album OR flat slide editor
   const [viewMode, setViewMode] = useState<"flipbook" | "editor">("flipbook");
   /** 0 = Front Cover, 1..N = Slides, N+1 = Back Cover */
@@ -178,14 +186,68 @@ export function AlbumDesignerTab({
     return map;
   }, [media]);
 
+  const aiById = useMemo(
+    () => new Map(aiResults.map((r) => [r.media_asset_id, r])),
+    [aiResults]
+  );
+
+  // Pre-select all non-excluded event photos once loaded
+  useEffect(() => {
+    if (photoSelectionInitialized || media.length === 0) return;
+    const defaults = media
+      .filter((m) => aiById.get(m.id)?.review_status !== "excluded")
+      .map((m) => m.id);
+    setSelectedPhotoIds(new Set(defaults.length > 0 ? defaults : media.map((m) => m.id)));
+    setPhotoSelectionInitialized(true);
+  }, [media, aiById, photoSelectionInitialized]);
+
+  const selectedMedia = useMemo(
+    () => media.filter((m) => selectedPhotoIds.has(m.id)),
+    [media, selectedPhotoIds]
+  );
+
+  const planPreview = useMemo(
+    () => previewAlbumPlan(selectedMedia.length, pacingMode),
+    [selectedMedia.length, pacingMode]
+  );
+
   const sampleThumbUrls = useMemo(
     () =>
-      media
+      (selectedMedia.length > 0 ? selectedMedia : media)
         .slice(0, 8)
         .map((m) => m.thumbnail_url || m.download_url)
         .filter((u): u is string => Boolean(u)),
-    [media]
+    [selectedMedia, media]
   );
+
+  const togglePhotoSelection = (id: string) => {
+    setSelectedPhotoIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const selectAllPhotos = () => {
+    setSelectedPhotoIds(new Set(media.map((m) => m.id)));
+  };
+
+  const selectBestAiPicks = () => {
+    const best = media.filter((m) => {
+      const ai = aiById.get(m.id);
+      if (!ai) return true;
+      return ai.review_status !== "excluded" && !ai.quality_flags.includes("blur") && ai.quality_score >= 55;
+    });
+    setSelectedPhotoIds(new Set((best.length > 0 ? best : media).map((m) => m.id)));
+    setNotice(
+      `AI picked ${best.length > 0 ? best.length : media.length} sharpest, non-excluded photo(s) for this album.`
+    );
+  };
+
+  const clearPhotoSelection = () => {
+    setSelectedPhotoIds(new Set());
+  };
 
   const aiMatch = useMemo(
     () => classifyEventCategory(event, media.length, aiResults),
@@ -258,7 +320,10 @@ export function AlbumDesignerTab({
   );
 
   const handleGenerateDraft = async (overrideTemplateId?: string) => {
-    if (!activeStudio || !profile || media.length === 0) return;
+    if (!activeStudio || !profile || selectedMedia.length === 0) {
+      setError("Please select at least 1 photo to build your album.");
+      return;
+    }
     const candidateTpl = overrideTemplateId ?? selectedTemplate;
     const candidateSpec = resolveTemplateSpec(candidateTpl);
     // Ensure generated album strictly uses an AI-matched template for this event
@@ -273,10 +338,11 @@ export function AlbumDesignerTab({
       const draft = generateAlbumDraft({
         studioId: activeStudio.id,
         event,
-        media,
+        media: selectedMedia,
         aiResults,
         templateId: tplId,
         albumSize: selectedSize,
+        pacingMode,
         createdByUserId: profile.id,
       });
       const repos = getRepositories();
@@ -302,9 +368,10 @@ export function AlbumDesignerTab({
       setSelectedTemplate(tplSpec.id);
       setBookViewIndex(0); // Start on closed hardcover front cover so user can open it!
       setShowTemplateBrowser(false);
+      setShowPhotoPicker(false);
       setViewMode("flipbook");
       setNotice(
-        `Created "${tplSpec.name}" (${tplSpec.category}) with ${draft.spreads.length} Karizma panoramic slides! Click "Open Cover" to experience the 3D folding book.`
+        `AI created "${tplSpec.name}" (${tplSpec.category}) with ${draft.spreads.length} optimal slide${draft.spreads.length === 1 ? "" : "s"} from your ${selectedMedia.length} selected photo${selectedMedia.length === 1 ? "" : "s"}! Click "Open Cover" to fold it open.`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not generate album draft.");
@@ -553,19 +620,49 @@ export function AlbumDesignerTab({
               ))}
             </select>
 
+            <select
+              value={pacingMode}
+              onChange={(e) => setPacingMode(e.target.value as AlbumPacingMode)}
+              aria-label="Album slide pacing mode"
+              className="rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-xs font-medium text-white focus:outline-none"
+            >
+              <option value="auto" className="bg-slate-900 text-white">
+                AI Auto ({planPreview.slideCount} slides · 0 repeats)
+              </option>
+              <option value="compact" className="bg-slate-900 text-white">
+                Compact (denser spreads)
+              </option>
+              <option value="full_30" className="bg-slate-900 text-white">
+                Full 30 Slides (repeats if needed)
+              </option>
+            </select>
+
             <Button
               size="sm"
-              disabled={saving || media.length === 0}
+              disabled={saving || selectedMedia.length === 0}
               onClick={() => handleGenerateDraft()}
               className="bg-gradient-to-r from-amber-500 to-indigo-500 text-white hover:opacity-95"
             >
               <Wand2 className="h-3.5 w-3.5" />
               {saving
-                ? "Building 30 slides..."
+                ? `Building ${planPreview.slideCount} slides...`
                 : album
-                ? `Rebuild 30-Slide ${aiMatch.category} Album`
-                : `Generate 30-Slide Album`}
+                ? `Rebuild ${planPreview.slideCount}-Slide Album`
+                : `Build ${planPreview.slideCount}-Slide Album`}
             </Button>
+
+            <button
+              type="button"
+              onClick={() => setShowPhotoPicker((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20"
+            >
+              Photos ({selectedMedia.length}/{media.length})
+              {showPhotoPicker ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
 
             {album && (
               <button
@@ -587,12 +684,105 @@ export function AlbumDesignerTab({
           </div>
         </div>
 
+        {/* Live AI Photo-to-Slide Plan Bar */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-400/25 bg-indigo-500/10 px-4 py-2 text-xs text-indigo-100">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+            <span>{planPreview.summary}</span>
+          </div>
+          <span className="text-[11px] font-semibold text-emerald-300">
+            {selectedMedia.length} of {media.length} selected
+          </span>
+        </div>
+
+        {/* Interactive Album Photo Selector (user chooses photos -> AI plans slides!) */}
+        {showPhotoPicker && media.length > 0 && (
+          <div className="mt-4 space-y-3 border-t border-white/10 pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-slate-200">
+                1. Select photos to include in this album (AI matches slot shapes &amp; optimal slide count up to 30):
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={selectBestAiPicks}
+                  className="rounded-full bg-emerald-500/20 px-2.5 py-1 text-[10px] font-semibold text-emerald-300 ring-1 ring-emerald-400/30 hover:bg-emerald-500/30"
+                >
+                  Best AI Picks
+                </button>
+                <button
+                  type="button"
+                  onClick={selectAllPhotos}
+                  className="rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-semibold text-slate-200 hover:bg-white/20"
+                >
+                  Select All ({media.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={clearPhotoSelection}
+                  className="rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-semibold text-slate-300 hover:bg-white/20"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+
+            <div className="grid max-h-[210px] grid-cols-4 gap-2 overflow-y-auto pr-1 sm:grid-cols-6 md:grid-cols-8">
+              {media.map((asset) => {
+                const checked = selectedPhotoIds.has(asset.id);
+                const ai = aiById.get(asset.id);
+                const src = asset.thumbnail_url || asset.download_url;
+                const isPortrait =
+                  ai && ai.resolution_height > ai.resolution_width;
+                const isWide =
+                  ai && ai.resolution_width > ai.resolution_height;
+
+                return (
+                  <button
+                    key={asset.id}
+                    type="button"
+                    onClick={() => togglePhotoSelection(asset.id)}
+                    title={asset.file_name}
+                    className={`group relative aspect-square overflow-hidden rounded-lg border-2 transition ${
+                      checked
+                        ? "border-amber-400 ring-2 ring-amber-400/40"
+                        : "border-white/10 opacity-45 hover:opacity-85"
+                    }`}
+                  >
+                    {src && (
+                      <img
+                        src={src}
+                        alt={asset.file_name}
+                        draggable={false}
+                        className="h-full w-full object-cover object-top"
+                      />
+                    )}
+                    <span
+                      className={`absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold shadow ${
+                        checked
+                          ? "bg-amber-400 text-slate-950"
+                          : "bg-black/60 text-white/70"
+                      }`}
+                    >
+                      {checked ? "✓" : ""}
+                    </span>
+                    <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1 py-0.5 text-[8px] font-semibold text-white/90">
+                      {ai ? `${Math.round(ai.quality_score)}pt` : ""}
+                      {isPortrait ? " · P" : isWide ? " · L" : ""}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Helpful notice when an older saved album used a template from a different occasion */}
         {savedAlbumMismatchesCategory && album && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/40 bg-amber-500/15 px-4 py-2.5 text-xs text-amber-100">
             <span>
               Your previous draft used <strong>{activeTemplate.name} ({activeTemplate.category})</strong>, which doesn&apos;t match{" "}
-              <strong>{aiMatch.detectedLabel}</strong>. Click any suitable template below to switch immediately, or click <strong>Rebuild 30-Slide {aiMatch.category} Album</strong>.
+              <strong>{aiMatch.detectedLabel}</strong>. Click any suitable template below to switch immediately, or click <strong>Rebuild {planPreview.slideCount}-Slide Album</strong>.
             </span>
           </div>
         )}
@@ -604,7 +794,7 @@ export function AlbumDesignerTab({
               <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
                 <CheckCircle2 className="h-4 w-4 text-emerald-400" />
                 <span>
-                  Showing ONLY {aiMatch.detectedLabel} templates ({filteredTemplates.length}) — each includes 30 panoramic inner slides
+                  2. Showing ONLY {aiMatch.detectedLabel} templates ({filteredTemplates.length}) — each scales cleanly from 1 to 30 slides based on your selected photos
                 </span>
               </div>
 
@@ -680,8 +870,8 @@ export function AlbumDesignerTab({
             Ready to build a 30-slide album from {media.length} photo(s)
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Pick any AI-matched {aiMatch.detectedLabel} template above and click{" "}
-            <strong>Generate 30-Slide Album</strong> to open it inside our 3D folding book viewer.
+            Select your photos above, pick an AI-matched {aiMatch.detectedLabel} template, and click{" "}
+            <strong>Build {planPreview.slideCount}-Slide Album</strong> to open it inside our 3D folding book viewer.
           </p>
         </Card>
       ) : (

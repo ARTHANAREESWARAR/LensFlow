@@ -1060,7 +1060,8 @@ export function AlbumDesignerTab({
                     </button>
                   </div>
 
-                  <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto p-5 sm:grid-cols-2 sm:p-6">
+                  <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
+                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
                     {PRO_ART_STYLES.map((st) => {
                       const previewSpread = activeSpread ?? album.spreads[0];
                       const isCurrent =
@@ -1123,6 +1124,7 @@ export function AlbumDesignerTab({
                         </button>
                       );
                     })}
+                    </div>
                   </div>
                 </div>
               </div>,

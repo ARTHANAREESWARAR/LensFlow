@@ -9,6 +9,7 @@ import {
   Flag,
   FolderOpen,
   Heart,
+  Loader2,
   Lock,
   ScanFace,
   Search,
@@ -17,6 +18,7 @@ import {
   Sparkles,
   Upload,
 } from "lucide-react";
+import JSZip from "jszip";
 import { BRAND } from "@/config/brand";
 import { getRepositories } from "@/lib/repositories";
 import { computeReferencePreviewHash } from "@/lib/ai/analyzer";
@@ -67,6 +69,11 @@ export function GuestQrClient() {
   const [favourites, setFavourites] = useState<Set<string>>(new Set());
   const [reportedIds, setReportedIds] = useState<Set<string>>(new Set());
   const [copiedShare, setCopiedShare] = useState(false);
+  const [downloadingAll, setDownloadingAll] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -223,6 +230,79 @@ export function GuestQrClient() {
     await navigator.clipboard.writeText(window.location.href);
     setCopiedShare(true);
     setTimeout(() => setCopiedShare(false), 2000);
+  };
+
+  const handleDownloadAllZip = async (
+    items: PublishedGalleryItem[],
+    label: string
+  ) => {
+    if (!preview || items.length === 0 || downloadingAll) return;
+    setError(null);
+    setNotice(null);
+    setDownloadingAll(true);
+    setDownloadProgress({ done: 0, total: items.length });
+
+    try {
+      const zip = new JSZip();
+      const usedNames = new Map<string, number>();
+
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const src = item.download_url || item.thumbnail_url;
+        if (!src) continue;
+
+        let blob: Blob;
+        if (src.startsWith("data:")) {
+          const res = await fetch(src);
+          blob = await res.blob();
+        } else {
+          const res = await fetch(src);
+          if (!res.ok) continue;
+          blob = await res.blob();
+        }
+
+        const rawName = (item.file_name || `photo-${i + 1}.jpg`).replace(
+          /[^a-zA-Z0-9._-]/g,
+          "_"
+        );
+        const count = (usedNames.get(rawName) ?? 0) + 1;
+        usedNames.set(rawName, count);
+        const fileName =
+          count === 1
+            ? rawName
+            : rawName.replace(/(\.[^.]+)?$/, `-${count}$1`);
+
+        zip.file(fileName, blob);
+        setDownloadProgress({ done: i + 1, total: items.length });
+      }
+
+      const zipBlob = await zip.generateAsync({ type: "blob" });
+      const safeEvent = preview.event_name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+      const url = URL.createObjectURL(zipBlob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${safeEvent || "event"}-${label}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+      setNotice(
+        `Downloaded ${items.length} photo(s) as ${safeEvent || "event"}-${label}.zip!`
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not create ZIP download. Try saving photos individually."
+      );
+    } finally {
+      setDownloadingAll(false);
+      setDownloadProgress(null);
+    }
   };
 
   const filteredItems = useMemo(() => {
@@ -442,6 +522,26 @@ export function GuestQrClient() {
                   >
                     Withdraw consent
                   </button>
+                  {preview.access_policy.allow_downloads &&
+                    selfieSelected &&
+                    filteredItems.length > 0 && (
+                      <Button
+                        size="sm"
+                        disabled={downloadingAll}
+                        onClick={() =>
+                          handleDownloadAllZip(filteredItems, "matched-photos")
+                        }
+                      >
+                        {downloadingAll ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Download className="h-3.5 w-3.5" />
+                        )}
+                        {downloadingAll && downloadProgress
+                          ? `Preparing ${downloadProgress.done}/${downloadProgress.total}...`
+                          : `Download All Matched (${filteredItems.length})`}
+                      </Button>
+                    )}
                 </div>
               </Card>
             )}
@@ -494,6 +594,36 @@ export function GuestQrClient() {
                     className="pl-8 py-1.5 text-xs"
                   />
                 </div>
+                {preview.access_policy.allow_downloads &&
+                  filteredItems.length > 0 && (
+                    <Button
+                      size="sm"
+                      disabled={downloadingAll}
+                      onClick={() =>
+                        handleDownloadAllZip(
+                          filteredItems,
+                          favouritesOnly
+                            ? "favourites"
+                            : matchingMode === "selfie" && selfieSelected
+                            ? "matched-photos"
+                            : "gallery-photos"
+                        )
+                      }
+                    >
+                      {downloadingAll ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Download className="h-3.5 w-3.5" />
+                      )}
+                      {downloadingAll && downloadProgress
+                        ? `Zipping ${downloadProgress.done}/${downloadProgress.total}...`
+                        : favouritesOnly
+                        ? `Download Favourites (${filteredItems.length})`
+                        : matchingMode === "selfie" && selfieSelected
+                        ? `Download All Matched (${filteredItems.length})`
+                        : `Download All (${filteredItems.length})`}
+                    </Button>
+                  )}
                 {preview.access_policy.allow_sharing && (
                   <Button variant="secondary" size="sm" onClick={handleShare}>
                     {copiedShare ? <Check className="h-3.5 w-3.5" /> : <Share2 className="h-3.5 w-3.5" />}

@@ -429,12 +429,15 @@ export function validateAlbumQuality(
       }
 
       if (ai?.quality_flags.includes("low_resolution")) {
+        const isWebPreview = Math.max(ai.resolution_width, ai.resolution_height) >= 1000;
         issues.push({
           severity: "warning",
           code: "low_res",
           spread_index: idx,
           media_asset_id: assetId,
-          message: `Low resolution flagged on "${asset?.file_name ?? "photo"}" (${ai.resolution_width}×${ai.resolution_height}) — verify print DPI.`,
+          message: isWebPreview
+            ? `"${asset?.file_name ?? "photo"}" is web-compressed (${ai.resolution_width}×${ai.resolution_height}) — fine for digital proofs; attach full camera original for 300 DPI printing.`
+            : `Low resolution flagged on "${asset?.file_name ?? "photo"}" (${ai.resolution_width}×${ai.resolution_height}) — verify print DPI.`,
         });
       }
     }
@@ -449,8 +452,44 @@ function hexToRgb(hex: string): [number, number, number] {
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
 
+function fitRectContain(
+  imgW: number,
+  imgH: number,
+  boxX: number,
+  boxY: number,
+  boxW: number,
+  boxH: number
+): { x: number; y: number; w: number; h: number } {
+  if (!imgW || !imgH) return { x: boxX, y: boxY, w: boxW, h: boxH };
+  const imgRatio = imgW / imgH;
+  const boxRatio = boxW / boxH;
+  let w = boxW;
+  let h = boxH;
+  if (imgRatio > boxRatio) {
+    h = boxW / imgRatio;
+  } else {
+    w = boxH * imgRatio;
+  }
+  return {
+    x: boxX + (boxW - w) / 2,
+    y: boxY + (boxH - h) / 2,
+    w,
+    h,
+  };
+}
+
+function getNaturalSize(src: string): Promise<{ w: number; h: number }> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
+    img.onerror = () => resolve({ w: 0, h: 0 });
+    img.src = src;
+  });
+}
+
 /**
  * Generates a real downloadable multi-page print-ready PDF directly in the browser.
+ * Preserves natural image aspect ratio so wide/portrait photos never stretch.
  */
 export async function exportAlbumToPdf(
   album: AlbumProject,
@@ -504,7 +543,9 @@ export async function exportAlbumToPdf(
   if (cover?.thumbnail_url || cover?.download_url) {
     try {
       const src = cover.thumbnail_url || cover.download_url || "";
-      doc.addImage(src, "JPEG", 0.9, 0.9, pageW - 1.8, pageH - 2.6, undefined, "FAST");
+      const { w: nw, h: nh } = await getNaturalSize(src);
+      const rect = fitRectContain(nw, nh, 0.9, 0.85, pageW - 1.8, pageH - 2.55);
+      doc.addImage(src, "JPEG", rect.x, rect.y, rect.w, rect.h, undefined, "FAST");
     } catch {
       // skip if image decode fails
     }
@@ -565,18 +606,21 @@ export async function exportAlbumToPdf(
       slots.push({ x: contentX + w + gap, y: contentY + h + gap, w, h });
     }
 
-    slots.forEach((slot, idx) => {
+    for (let idx = 0; idx < slots.length; idx++) {
+      const slot = slots[idx];
       const assetId = ids[idx];
-      if (!assetId) return;
+      if (!assetId) continue;
       const asset = mediaById.get(assetId);
       const src = asset?.thumbnail_url || asset?.download_url;
-      if (!src) return;
+      if (!src) continue;
       try {
-        doc.addImage(src, "JPEG", slot.x, slot.y, slot.w, slot.h, undefined, "FAST");
+        const { w: nw, h: nh } = await getNaturalSize(src);
+        const rect = fitRectContain(nw, nh, slot.x, slot.y, slot.w, slot.h);
+        doc.addImage(src, "JPEG", rect.x, rect.y, rect.w, rect.h, undefined, "FAST");
       } catch {
         // leave slot blank if unreadable
       }
-    });
+    }
 
     if (spread.caption) {
       doc.setTextColor(mr, mg, mb);

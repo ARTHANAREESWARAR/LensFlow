@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import {
   Camera,
@@ -21,7 +21,13 @@ import {
 import JSZip from "jszip";
 import { BRAND } from "@/config/brand";
 import { getRepositories } from "@/lib/repositories";
-import { computeReferencePreviewHash } from "@/lib/ai/analyzer";
+import {
+  extractFaceDescriptorsFromFile,
+  extractFaceDescriptorsFromSrc,
+  loadFaceModels,
+  matchSelfieAgainstPhotoDescriptors,
+  type PhotoFaceMatch,
+} from "@/lib/ai/face-recognition";
 import type {
   EventPublicPreview,
   PublishedGalleryItem,
@@ -58,8 +64,12 @@ export function GuestQrClient() {
   const [consentGiven, setConsentGiven] = useState(false);
   const [guestSessionId, setGuestSessionId] = useState<string>("");
   const [matchingMode, setMatchingMode] = useState<"all" | "selfie">("all");
-  const [confidenceThreshold, setConfidenceThreshold] = useState(70);
+  const [confidenceThreshold, setConfidenceThreshold] = useState(50);
   const [selfieSelected, setSelfieSelected] = useState<string | null>(null);
+  const [matchingBusy, setMatchingBusy] = useState(false);
+  const [matchingStatus, setMatchingStatus] = useState<string | null>(null);
+  const [faceMatches, setFaceMatches] = useState<Record<string, PhotoFaceMatch>>({});
+  const descriptorsCacheRef = useRef<Map<string, Float32Array[]>>(new Map());
   const [submitting, setSubmitting] = useState(false);
 
   // Gallery browsing state
@@ -186,22 +196,87 @@ export function GuestQrClient() {
   };
 
   const handleSelfieUpload = async (file: File | null) => {
-    if (!file) return;
+    if (!file || matchingBusy) return;
     setError(null);
+    setNotice(null);
+    setMatchingBusy(true);
+    setSelfieSelected(file.name);
+    setMatchingMode("selfie");
+
     try {
-      await computeReferencePreviewHash(file);
-      setSelfieSelected(file.name);
+      setMatchingStatus("Loading AI face models (first time only)...");
+      await loadFaceModels();
+
+      setMatchingStatus("Detecting your face in selfie...");
+      const selfieDescriptors = await extractFaceDescriptorsFromFile(file);
+      if (selfieDescriptors.length === 0) {
+        setFaceMatches({});
+        setSelfieSelected(null);
+        setMatchingMode("all");
+        setError(
+          "No clear face detected in your selfie. Please take a well-lit, front-facing selfie and try again."
+        );
+        return;
+      }
+
+      // Pick the primary (first/largest) face from the selfie
+      const selfieDescriptor = selfieDescriptors[0];
+      const nextMatches: Record<string, PhotoFaceMatch> = {};
+      let skippedNoFace = 0;
+
+      for (let i = 0; i < galleryItems.length; i++) {
+        const item = galleryItems[i];
+        setMatchingStatus(`Scanning photo ${i + 1}/${galleryItems.length}...`);
+        const src = item.thumbnail_url || item.download_url;
+        if (!src) continue;
+
+        let photoDescriptors = descriptorsCacheRef.current.get(item.media_asset_id);
+        if (!photoDescriptors) {
+          try {
+            photoDescriptors = await extractFaceDescriptorsFromSrc(src);
+          } catch {
+            photoDescriptors = [];
+          }
+          descriptorsCacheRef.current.set(item.media_asset_id, photoDescriptors);
+        }
+
+        const result = matchSelfieAgainstPhotoDescriptors(
+          selfieDescriptor,
+          photoDescriptors,
+          item.media_asset_id
+        );
+        if (result.faceCount === 0) skippedNoFace++;
+        nextMatches[item.media_asset_id] = result;
+      }
+
+      setFaceMatches(nextMatches);
+      const matchedCount = Object.values(nextMatches).filter(
+        (m) => m.confidencePercent >= confidenceThreshold
+      ).length;
       setNotice(
-        `Reference photo "${file.name}" processed locally in memory (never uploaded). Showing event-scoped candidates above ${confidenceThreshold}% confidence.`
+        `Real AI face scan complete! Found ${matchedCount} matching photo(s) out of ${galleryItems.length}${
+          skippedNoFace > 0
+            ? ` (${skippedNoFace} non-face image/logo skipped)`
+            : ""
+        }. Selfie stayed 100% on your device.`
       );
-    } catch {
-      setError("Could not process reference photo. Try another JPG or PNG.");
+    } catch (err) {
+      setFaceMatches({});
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Face recognition failed. Please try another selfie or browse manually."
+      );
+    } finally {
+      setMatchingBusy(false);
+      setMatchingStatus(null);
     }
   };
 
   const handleWithdrawConsent = () => {
     setConsentGiven(false);
     setSelfieSelected(null);
+    setFaceMatches({});
     setMatchingMode("all");
     setNotice("Selfie matching cleared. Switched back to manual collection browsing.");
   };
@@ -305,17 +380,27 @@ export function GuestQrClient() {
     }
   };
 
+  const hasActiveFaceResults =
+    matchingMode === "selfie" &&
+    Boolean(selfieSelected) &&
+    !matchingBusy &&
+    Object.keys(faceMatches).length > 0;
+
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return galleryItems.filter((item) => {
+    const list = galleryItems.filter((item) => {
       if (activeCollection !== "all" && item.collection_id !== activeCollection) {
         return false;
       }
       if (favouritesOnly && !favourites.has(item.media_asset_id)) {
         return false;
       }
-      if (matchingMode === "selfie" && selfieSelected && item.quality_score < confidenceThreshold) {
-        return false;
+      if (hasActiveFaceResults) {
+        const match = faceMatches[item.media_asset_id];
+        // Strictly reject images with 0 detected faces (logos/decor/text) or below threshold
+        if (!match || match.faceCount === 0 || match.confidencePercent < confidenceThreshold) {
+          return false;
+        }
       }
       if (q) {
         const hay = `${item.file_name} ${item.collection_name} ${item.suggested_scene} ${item.tags.join(" ")}`.toLowerCase();
@@ -323,13 +408,22 @@ export function GuestQrClient() {
       }
       return true;
     });
+
+    if (hasActiveFaceResults) {
+      return [...list].sort(
+        (a, b) =>
+          (faceMatches[b.media_asset_id]?.confidencePercent ?? 0) -
+          (faceMatches[a.media_asset_id]?.confidencePercent ?? 0)
+      );
+    }
+    return list;
   }, [
     galleryItems,
     activeCollection,
     favouritesOnly,
     favourites,
-    matchingMode,
-    selfieSelected,
+    hasActiveFaceResults,
+    faceMatches,
     confidenceThreshold,
     search,
   ]);
@@ -488,34 +582,64 @@ export function GuestQrClient() {
                         : "Take a selfie or upload a reference photo"}
                     </p>
                     <p className="text-xs text-slate-600">
-                      Processed locally in memory — never shared or saved outside this event.
+                      {matchingBusy && matchingStatus
+                        ? matchingStatus
+                        : "Real 128-D AI face recognition runs locally on your device — logos & non-matching faces are excluded."}
                     </p>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700">
-                    <Upload className="h-3.5 w-3.5" />
-                    {selfieSelected ? "Change selfie" : "Selfie / Photo"}
+                  <label className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white ${matchingBusy ? "cursor-wait bg-indigo-400" : "cursor-pointer bg-indigo-600 hover:bg-indigo-700"}`}>
+                    {matchingBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5" />
+                    )}
+                    {matchingBusy
+                      ? "Scanning..."
+                      : selfieSelected
+                      ? "Change selfie"
+                      : "Selfie / Photo"}
                     <input
                       type="file"
                       accept="image/*"
                       capture="user"
+                      disabled={matchingBusy}
                       className="hidden"
-                      onChange={(e) => handleSelfieUpload(e.target.files?.[0] ?? null)}
+                      onChange={(e) => {
+                        handleSelfieUpload(e.target.files?.[0] ?? null);
+                        e.target.value = "";
+                      }}
                     />
                   </label>
                   <div className="flex items-center gap-2 text-xs text-slate-600">
                     <span>Threshold {confidenceThreshold}%</span>
                     <input
                       type="range"
-                      min={50}
-                      max={95}
+                      min={40}
+                      max={85}
                       step={5}
                       value={confidenceThreshold}
                       onChange={(e) => setConfidenceThreshold(Number(e.target.value))}
                       className="w-20 accent-indigo-600"
                     />
                   </div>
+                  {hasActiveFaceResults && (
+                    <button
+                      onClick={() => setMatchingMode("all")}
+                      className="text-xs font-medium text-indigo-600 hover:underline"
+                    >
+                      Show all ({galleryItems.length})
+                    </button>
+                  )}
+                  {matchingMode === "all" && selfieSelected && Object.keys(faceMatches).length > 0 && (
+                    <button
+                      onClick={() => setMatchingMode("selfie")}
+                      className="text-xs font-medium text-indigo-600 hover:underline"
+                    >
+                      Show matches only
+                    </button>
+                  )}
                   <button
                     onClick={handleWithdrawConsent}
                     className="text-xs font-medium text-rose-600 hover:underline"
@@ -523,7 +647,7 @@ export function GuestQrClient() {
                     Withdraw consent
                   </button>
                   {preview.access_policy.allow_downloads &&
-                    selfieSelected &&
+                    hasActiveFaceResults &&
                     filteredItems.length > 0 && (
                       <Button
                         size="sm"
@@ -557,7 +681,9 @@ export function GuestQrClient() {
                       : "bg-white text-slate-600 ring-1 ring-slate-200"
                   }`}
                 >
-                  All ({galleryItems.length})
+                  {hasActiveFaceResults
+                    ? `Matched (${filteredItems.length})`
+                    : `All (${galleryItems.length})`}
                 </button>
                 {preview.collections.map((c) => (
                   <button
@@ -619,7 +745,7 @@ export function GuestQrClient() {
                         ? `Zipping ${downloadProgress.done}/${downloadProgress.total}...`
                         : favouritesOnly
                         ? `Download Favourites (${filteredItems.length})`
-                        : matchingMode === "selfie" && selfieSelected
+                        : hasActiveFaceResults
                         ? `Download All Matched (${filteredItems.length})`
                         : `Download All (${filteredItems.length})`}
                     </Button>
@@ -678,9 +804,9 @@ export function GuestQrClient() {
                           alt={item.file_name}
                           className="h-full w-full object-cover"
                         />
-                        {matchingMode === "selfie" && selfieSelected && (
-                          <span className="absolute left-2.5 top-2.5 rounded-full bg-indigo-600/90 px-2 py-0.5 text-[10px] font-semibold text-white">
-                            {item.quality_score}% match
+                        {hasActiveFaceResults && faceMatches[item.media_asset_id] && (
+                          <span className="absolute left-2.5 top-2.5 rounded-full bg-emerald-600/95 px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-sm">
+                            {faceMatches[item.media_asset_id].confidencePercent}% face match
                           </span>
                         )}
                         <button

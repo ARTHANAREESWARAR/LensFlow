@@ -151,7 +151,9 @@ export function AIIntelligenceTab({
           }
         }
       }
-      setResults(aiList);
+      setResults(
+        aiList.filter((item) => mediaById.has(item.media_asset_id))
+      );
       setConsents(consentList);
       setReports(reportList);
     } catch (err) {

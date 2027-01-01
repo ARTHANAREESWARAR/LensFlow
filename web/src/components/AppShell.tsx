@@ -10,7 +10,6 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
-  Plus,
   Settings,
   ShieldCheck,
   Users,
@@ -119,16 +118,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </select>
             <ChevronDown className="pointer-events-none absolute right-2.5 top-2.5 h-4 w-4 text-slate-400" />
           </div>
-          <div className="mt-2 flex items-center justify-between">
+          <div className="mt-2">
             <span className="text-[11px] text-slate-500">
               {activeMembership ? ROLE_LABELS[activeMembership.role] : "Member"}
             </span>
-            <Link
-              href="/onboarding?new=1"
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:text-indigo-700"
-            >
-              <Plus className="h-3 w-3" /> New studio
-            </Link>
           </div>
         </div>
 

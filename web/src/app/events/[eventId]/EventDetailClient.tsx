@@ -304,10 +304,14 @@ export function EventDetailClient() {
       // Immediately copy any already-published gallery items into the new QR
       // subcollection so guests scanning the regenerated QR see all photos right away.
       try {
-        const published = await repos.gallery.listPublishedByEvent(
-          activeStudio.id,
-          event.id
-        );
+        const [published, aiList] = await Promise.all([
+          repos.gallery.listPublishedByEvent(activeStudio.id, event.id).catch(() => []),
+          repos.aiResults.listByEvent(activeStudio.id, event.id).catch(() => []),
+        ]);
+        const copiedIds = new Set<string>();
+        const mediaMap = new Map(media.map((m) => [m.id, m]));
+        const colMap = new Map(event.collections.map((c) => [c.id, c.name]));
+
         for (const item of published) {
           const isInline = (item.thumbnail_url || "").startsWith("data:");
           await repos.gallery.publishItem({
@@ -317,6 +321,36 @@ export function EventDetailClient() {
               created.access_policy.allow_downloads && !isInline
                 ? item.download_url || item.thumbnail_url
                 : undefined,
+          });
+          copiedIds.add(item.media_asset_id);
+        }
+
+        // Fallback: also sync any AIResult flagged published_to_gallery
+        for (const res of aiList) {
+          if (!res.published_to_gallery || copiedIds.has(res.media_asset_id)) continue;
+          const asset = mediaMap.get(res.media_asset_id);
+          const thumbUrl = asset?.thumbnail_url || asset?.download_url;
+          if (!asset || !thumbUrl) continue;
+          const isInline = thumbUrl.startsWith("data:");
+          await repos.gallery.publishItem({
+            id: `${event.id}_${asset.id}`,
+            studio_id: activeStudio.id,
+            event_id: event.id,
+            qr_token: created.token,
+            media_asset_id: asset.id,
+            collection_id: asset.collection_id,
+            collection_name: colMap.get(asset.collection_id) ?? "Highlights",
+            file_name: asset.file_name,
+            thumbnail_url: thumbUrl,
+            download_url:
+              created.access_policy.allow_downloads && !isInline
+                ? asset.download_url || thumbUrl
+                : undefined,
+            suggested_scene: res.suggested_scene,
+            tags: res.tags,
+            quality_score: res.quality_score,
+            estimated_faces: res.estimated_faces,
+            published_at: new Date().toISOString(),
           });
         }
       } catch (syncErr) {
@@ -794,18 +828,25 @@ export function EventDetailClient() {
               </div>
 
               {can("qr:manage") && (
-                <Button
-                  className="w-full"
-                  onClick={() => handleGenerateQr(Boolean(activeQr))}
-                  disabled={creatingQr}
-                >
-                  <QrCode className="h-4 w-4" />
-                  {creatingQr
-                    ? "Generating..."
-                    : activeQr
-                    ? "Replace with new QR"
-                    : "Generate Event QR"}
-                </Button>
+                <div className="space-y-2">
+                  <Button
+                    className="w-full"
+                    onClick={() => handleGenerateQr(Boolean(activeQr))}
+                    disabled={creatingQr}
+                  >
+                    <QrCode className="h-4 w-4" />
+                    {creatingQr
+                      ? "Generating & syncing photos..."
+                      : activeQr
+                      ? "Generate New QR URL (revokes current)"
+                      : "Generate Event QR"}
+                  </Button>
+                  {activeQr && (
+                    <p className="text-center text-[11px] text-amber-700">
+                      Note: Generating a new QR URL revokes the old link. Any already-published photos are automatically copied to the new QR.
+                    </p>
+                  )}
+                </div>
               )}
             </div>
           </Card>

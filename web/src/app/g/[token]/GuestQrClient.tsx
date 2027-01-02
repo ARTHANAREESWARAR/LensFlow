@@ -199,6 +199,7 @@ export function GuestQrClient() {
   // Module 04 P3: AI Photo Assistant (#18)
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantInput, setAssistantInput] = useState("");
+  const [hasSavedAny, setHasSavedAny] = useState(false);
   const [assistantMessages, setAssistantMessages] = useState<
     { role: "ai" | "user"; text: string }[]
   >([
@@ -537,6 +538,7 @@ export function GuestQrClient() {
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
       setNotice(`Downloaded ${items.length} photo(s) as ${safeEvent || "event"}-${label}.zip!`);
+      setHasSavedAny(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not build ZIP download.");
     } finally {
@@ -792,8 +794,10 @@ export function GuestQrClient() {
   const downloadsUnlocked =
     Boolean(preview?.access_policy.allow_downloads) && hasActiveFaceResults;
 
-  // Dynamic 6-Step Progress Indicator
-  const activeStep = guestAlbum
+  // Dynamic 6-Step Progress Indicator (advances smoothly through Enhance -> Create -> Save!)
+  const activeStep = hasSavedAny
+    ? 6
+    : guestAlbum || collageOpen || videoOpen || frameTarget
     ? 5
     : enhanceTarget
     ? 4
@@ -1051,7 +1055,7 @@ export function GuestQrClient() {
           </p>
         </motion.div>
 
-        {/* Animated 6-Step Customer Experience Flow Bar */}
+        {/* Animated & Clickable 6-Step Customer Experience Flow Bar */}
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
@@ -1061,9 +1065,37 @@ export function GuestQrClient() {
           {JOURNEY_STEPS.map((st, idx) => {
             const done = activeStep > st.id;
             const current = activeStep === st.id;
+            const handleStepClick = () => {
+              if (st.id === 1) {
+                setView("entry");
+              } else if (st.id === 2 || st.id === 3) {
+                setView("gallery");
+                setSmartFilter("all");
+              } else if (st.id === 4) {
+                const target =
+                  hasActiveFaceResults && matchedGalleryItems[0]
+                    ? matchedGalleryItems[0]
+                    : galleryItems[0];
+                if (target) {
+                  setView("gallery");
+                  openEnhancePreview(target);
+                }
+              } else if (st.id === 5) {
+                setView("gallery");
+                document
+                  .getElementById("personalised-memories-hub")
+                  ?.scrollIntoView({ behavior: "smooth", block: "center" });
+              } else if (st.id === 6 && downloadsUnlocked && matchedGalleryItems.length > 0) {
+                handleDownloadAllZip(matchedGalleryItems, "matched-photos");
+              }
+            };
             return (
               <React.Fragment key={st.id}>
-                <div className="flex shrink-0 items-center gap-1.5 px-1">
+                <button
+                  type="button"
+                  onClick={handleStepClick}
+                  className="flex shrink-0 items-center gap-1.5 rounded-full px-1.5 py-0.5 transition hover:bg-white/10"
+                >
                   <span
                     className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold transition-all ${
                       done
@@ -1081,12 +1113,12 @@ export function GuestQrClient() {
                         ? "text-white"
                         : done
                         ? "text-emerald-300"
-                        : "text-slate-500"
+                        : "text-slate-400"
                     }`}
                   >
                     {st.label}
                   </span>
-                </div>
+                </button>
                 {idx < JOURNEY_STEPS.length - 1 && (
                   <div
                     className={`h-px min-w-[10px] flex-1 transition-colors ${
@@ -1357,6 +1389,7 @@ export function GuestQrClient() {
               <AnimatePresence>
                 {hasActiveFaceResults && matchedGalleryItems.length > 0 && (
                   <motion.div
+                    id="personalised-memories-hub"
                     initial={{ opacity: 0, y: 18, scale: 0.98 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0 }}
@@ -1366,13 +1399,13 @@ export function GuestQrClient() {
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-amber-300">
-                          Module 03 · Personalised Memories Ready
+                          Module 02 &amp; 03 · All AI Memory Tools Unlocked
                         </p>
                         <h3 className="mt-0.5 text-lg font-bold text-white">
-                          Create your instant 3D photo album?
+                          Create, enhance &amp; download your memories
                         </h3>
                         <p className="text-xs text-slate-300">
-                          AI matches the occasion template, bokeh background &amp; poetic 2–3 word quotes automatically.
+                          Choose any studio tool below — all downloads (PDF, PNG &amp; WebM video) are unlocked.
                         </p>
                       </div>
                       {downloadsUnlocked && (
@@ -1396,7 +1429,7 @@ export function GuestQrClient() {
                       )}
                     </div>
 
-                    <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                       <motion.button
                         whileHover={{ scale: 1.015 }}
                         whileTap={{ scale: 0.99 }}
@@ -1410,7 +1443,7 @@ export function GuestQrClient() {
                             Matched 3D Album
                           </p>
                           <p className="text-[11px] text-amber-200">
-                            {matchedGalleryItems.length} photo{matchedGalleryItems.length === 1 ? "" : "s"} featuring you
+                            {matchedGalleryItems.length} photo{matchedGalleryItems.length === 1 ? "" : "s"} · Export PDF
                           </p>
                         </div>
                         {buildingGuestAlbum ? (
@@ -1431,7 +1464,7 @@ export function GuestQrClient() {
                         <div>
                           <p className="text-sm font-bold text-white">Full Event Album</p>
                           <p className="text-[11px] text-slate-300">
-                            All {galleryItems.length} event photos
+                            All {galleryItems.length} photos · Export PDF
                           </p>
                         </div>
                         <Sparkles className="h-5 w-5 text-indigo-300" />
@@ -1447,10 +1480,65 @@ export function GuestQrClient() {
                         <div>
                           <p className="text-sm font-bold text-white">Instant Collage</p>
                           <p className="text-[11px] text-emerald-200">
-                            4 grid styles · PNG ready
+                            4 grid styles · Download PNG
                           </p>
                         </div>
                         <LayoutGrid className="h-5 w-5 text-emerald-300" />
+                      </motion.button>
+
+                      <motion.button
+                        whileHover={{ scale: 1.015 }}
+                        whileTap={{ scale: 0.99 }}
+                        type="button"
+                        onClick={() => {
+                          setVideoBlobUrl(null);
+                          setVideoSlideIdx(0);
+                          setVideoOpen(true);
+                        }}
+                        className="flex items-center justify-between rounded-2xl border border-indigo-400/45 bg-indigo-500/15 px-5 py-3.5 text-left hover:bg-indigo-500/25"
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-white">Cinematic Video</p>
+                          <p className="text-[11px] text-indigo-200">
+                            Highlight reel · Download WebM
+                          </p>
+                        </div>
+                        <Film className="h-5 w-5 text-indigo-300" />
+                      </motion.button>
+
+                      <motion.button
+                        whileHover={{ scale: 1.015 }}
+                        whileTap={{ scale: 0.99 }}
+                        type="button"
+                        onClick={() => {
+                          const target = matchedGalleryItems[0] ?? galleryItems[0];
+                          if (target) openEnhancePreview(target);
+                        }}
+                        className="flex items-center justify-between rounded-2xl border border-fuchsia-400/40 bg-fuchsia-500/10 px-5 py-3.5 text-left hover:bg-fuchsia-500/20"
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-white">AI Style Transform</p>
+                          <p className="text-[11px] text-fuchsia-200">
+                            6 art styles &amp; mood · Save
+                          </p>
+                        </div>
+                        <Wand2 className="h-5 w-5 text-fuchsia-300" />
+                      </motion.button>
+
+                      <motion.button
+                        whileHover={{ scale: 1.015 }}
+                        whileTap={{ scale: 0.99 }}
+                        type="button"
+                        onClick={() => openFrameDesigner()}
+                        className="flex items-center justify-between rounded-2xl border border-amber-300/45 bg-amber-500/10 px-5 py-3.5 text-left hover:bg-amber-500/20"
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-white">Photo Frame Designer</p>
+                          <p className="text-[11px] text-amber-200">
+                            5 print frames · Download PNG
+                          </p>
+                        </div>
+                        <Frame className="h-5 w-5 text-amber-300" />
                       </motion.button>
                     </div>
                   </motion.div>

@@ -10,15 +10,19 @@ import {
   Check,
   Clock,
   Download,
+  Film,
   Flag,
   FolderOpen,
+  Frame,
   Heart,
   LayoutGrid,
   Loader2,
   Lock,
+  MessageSquare,
   Plus,
   ScanFace,
   Search,
+  Send,
   Share2,
   ShieldAlert,
   Sparkles,
@@ -49,6 +53,15 @@ import {
   type CollageLayoutId,
   type CollageThemeId,
 } from "@/lib/ai/collage";
+import {
+  ART_TRANSFORM_STYLES,
+  WALL_FRAME_STYLES,
+  applyArtStyleTransform,
+  recordMemoryVideoWebm,
+  renderFramedPhotoDataUrl,
+  type ArtTransformStyleId,
+  type FrameStyleId,
+} from "@/lib/ai/p3-studio";
 import {
   classifyEventCategory,
   exportAlbumToPdf,
@@ -165,6 +178,35 @@ export function GuestQrClient() {
   const [collageTheme, setCollageTheme] = useState<CollageThemeId>("obsidian");
   const [collagePreviewUrl, setCollagePreviewUrl] = useState<string | null>(null);
   const [collageBusy, setCollageBusy] = useState(false);
+
+  // Module 02 P3: AI Style Transformation (#8)
+  const [artTransform, setArtTransform] = useState<ArtTransformStyleId>("none");
+
+  // Module 03 P3: Cinematic Memory Video (#11)
+  const [videoOpen, setVideoOpen] = useState(false);
+  const [videoSlideIdx, setVideoSlideIdx] = useState(0);
+  const [videoRecording, setVideoRecording] = useState(false);
+  const [videoProgress, setVideoProgress] = useState(0);
+  const [videoBlobUrl, setVideoBlobUrl] = useState<string | null>(null);
+
+  // Module 03 P3: Photo Frame Designer (#12)
+  const [frameTarget, setFrameTarget] = useState<PublishedGalleryItem | null>(null);
+  const [frameStyle, setFrameStyle] = useState<FrameStyleId>("classic_gold");
+  const [frameMatWidth, setFrameMatWidth] = useState(84);
+  const [framePreviewUrl, setFramePreviewUrl] = useState<string | null>(null);
+  const [frameBusy, setFrameBusy] = useState(false);
+
+  // Module 04 P3: AI Photo Assistant (#18)
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantInput, setAssistantInput] = useState("");
+  const [assistantMessages, setAssistantMessages] = useState<
+    { role: "ai" | "user"; text: string }[]
+  >([
+    {
+      role: "ai",
+      text: "Hi! Ask me to show family photos, best shots, open timeline, make a collage, design a frame, or create a memory video.",
+    },
+  ]);
 
   // Module 03 P1: Personalised 3D Folding Album Modal
   const [guestAlbum, setGuestAlbum] = useState<AlbumProject | null>(null);
@@ -509,6 +551,7 @@ export function GuestQrClient() {
     setEnhanceReport(null);
     setEnhancedPreviewUrl(null);
     setEnhanceMode("natural");
+    setArtTransform("none");
     setCompareSlider(50);
     setEnhancingBusy(true);
     try {
@@ -518,6 +561,153 @@ export function GuestQrClient() {
     } finally {
       setEnhancingBusy(false);
     }
+  };
+
+  const handleSelectArtTransform = async (styleId: ArtTransformStyleId) => {
+    if (!enhanceTarget) return;
+    setArtTransform(styleId);
+    setEnhancingBusy(true);
+    try {
+      const base =
+        enhanceMode === "natural"
+          ? enhanceReport?.dataUrl || enhanceTarget.thumbnail_url
+          : await applyBackgroundEnhanceMode(
+              enhanceTarget.thumbnail_url || enhanceTarget.download_url || "",
+              enhanceMode
+            );
+      if (!base) return;
+      const transformed = await applyArtStyleTransform(base, styleId);
+      setEnhancedPreviewUrl(transformed);
+    } finally {
+      setEnhancingBusy(false);
+    }
+  };
+
+  // Feature #11: Auto-advance live preview slideshow inside Memory Video modal
+  useEffect(() => {
+    if (!videoOpen || videoBlobUrl) return;
+    if (galleryItems.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setVideoSlideIdx((prev) => (prev + 1) % Math.min(8, galleryItems.length));
+    }, 2400);
+    return () => window.clearInterval(timer);
+  }, [videoOpen, videoBlobUrl, galleryItems.length]);
+
+  const handleGenerateMemoryVideo = async () => {
+    if (!preview || videoRecording) return;
+    const source = hasActiveFaceResults && matchedGalleryItems.length > 0 ? matchedGalleryItems : galleryItems;
+    const urls = source
+      .slice(0, 8)
+      .map((it) => it.thumbnail_url || it.download_url)
+      .filter((u): u is string => Boolean(u));
+    if (urls.length === 0) return;
+
+    setVideoRecording(true);
+    setVideoProgress(0);
+    try {
+      const quote = generateSlideQuote(preview.event_name, "Special Events", 0, 2);
+      const blob = await recordMemoryVideoWebm({
+        imageUrls: urls,
+        title: preview.event_name,
+        quote,
+        studioName: preview.studio_name,
+        onProgress: setVideoProgress,
+      });
+      if (blob) {
+        const url = URL.createObjectURL(blob);
+        setVideoBlobUrl(url);
+      }
+    } finally {
+      setVideoRecording(false);
+    }
+  };
+
+  // Feature #12: Photo Frame Designer renderer
+  const rebuildFramePreview = async (
+    item: PublishedGalleryItem,
+    style: FrameStyleId,
+    matPx: number
+  ) => {
+    if (!preview) return;
+    const src = item.thumbnail_url || item.download_url;
+    if (!src) return;
+    setFrameBusy(true);
+    try {
+      const quote = generateSlideQuote(preview.event_name, "Special Events", 1, 3);
+      const out = await renderFramedPhotoDataUrl({
+        imageUrl: src,
+        frameId: style,
+        matWidthPx: matPx,
+        title: preview.event_name,
+        quote,
+      });
+      setFramePreviewUrl(out);
+    } finally {
+      setFrameBusy(false);
+    }
+  };
+
+  const openFrameDesigner = (item?: PublishedGalleryItem) => {
+    const target = item ?? (hasActiveFaceResults && matchedGalleryItems[0] ? matchedGalleryItems[0] : galleryItems[0]);
+    if (!target) return;
+    setFrameTarget(target);
+    setFrameStyle("classic_gold");
+    setFrameMatWidth(84);
+    rebuildFramePreview(target, "classic_gold", 84);
+  };
+
+  // Feature #18: AI Photo Assistant command handler
+  const handleAssistantCommand = (rawText?: string) => {
+    const text = (rawText ?? assistantInput).trim();
+    if (!text) return;
+    const q = text.toLowerCase();
+    setAssistantMessages((prev) => [...prev, { role: "user", text }]);
+    setAssistantInput("");
+
+    let reply = "Try asking: \"family photos\", \"best shots\", \"open timeline\", \"make collage\", \"memory video\", \"frame designer\", or \"3D album\".";
+
+    if (q.includes("family") || q.includes("group")) {
+      setSmartFilter("family");
+      setDisplayLayout("grid");
+      reply = "Switched to Family & Group photos.";
+    } else if (q.includes("best") || q.includes("smile")) {
+      setSmartFilter("best");
+      setDisplayLayout("grid");
+      reply = "Showing your Best Shots highlights.";
+    } else if (q.includes("special") || q.includes("moment")) {
+      setSmartFilter("special");
+      reply = "Surfacing Special Moments from this event.";
+    } else if (q.includes("fav") || q.includes("heart")) {
+      setSmartFilter("favourites");
+      reply = "Showing your Favourites.";
+    } else if (q.includes("timeline")) {
+      setDisplayLayout("timeline");
+      reply = "Opened your chronological AI Memory Timeline.";
+    } else if (q.includes("grid") || q.includes("all")) {
+      setSmartFilter("all");
+      setDisplayLayout("grid");
+      setSearch("");
+      reply = "Showing all available photos in Grid view.";
+    } else if (q.includes("collage")) {
+      openCollageMaker();
+      reply = "Opened the Instant Photo Collage maker!";
+    } else if (q.includes("video") || q.includes("reel") || q.includes("movie")) {
+      setVideoBlobUrl(null);
+      setVideoSlideIdx(0);
+      setVideoOpen(true);
+      reply = "Opened your Cinematic Memory Video studio!";
+    } else if (q.includes("frame")) {
+      openFrameDesigner();
+      reply = "Opened the Photo Frame Designer!";
+    } else if (q.includes("album") || q.includes("book") || q.includes("3d")) {
+      handleCreateGuestAlbum(hasActiveFaceResults ? "matched" : "all");
+      reply = "Building your personalised 3D folding album!";
+    } else if (q.includes("night") || q.includes("light") || q.includes("portrait")) {
+      setSearch(q.includes("night") ? "night lights" : "portraits");
+      reply = `Filtered gallery using AI search for "${q.includes("night") ? "night lights" : "portraits"}".`;
+    }
+
+    setAssistantMessages((prev) => [...prev, { role: "ai", text: reply }]);
   };
 
   const handleSelectEnhanceMode = async (mode: BackgroundEnhanceMode) => {
@@ -1274,13 +1464,33 @@ export function GuestQrClient() {
                     <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-amber-300">
                       <Star className="h-3.5 w-3.5 fill-current" /> AI Picks For You
                     </span>
-                    <button
-                      type="button"
-                      onClick={openCollageMaker}
-                      className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-white/20"
-                    >
-                      <LayoutGrid className="h-3 w-3" /> Make Collage
-                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={openCollageMaker}
+                        className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-white/20"
+                      >
+                        <LayoutGrid className="h-3 w-3" /> Collage
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVideoBlobUrl(null);
+                          setVideoSlideIdx(0);
+                          setVideoOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full bg-indigo-500/25 px-2.5 py-1 text-[10px] font-semibold text-indigo-200 ring-1 ring-indigo-400/30 hover:bg-indigo-500/40"
+                      >
+                        <Film className="h-3 w-3" /> Memory Video
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openFrameDesigner()}
+                        className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2.5 py-1 text-[10px] font-semibold text-amber-200 ring-1 ring-amber-400/30 hover:bg-amber-400/30"
+                      >
+                        <Frame className="h-3 w-3" /> Frame
+                      </button>
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                     {recommendedItems.map((it) => (
@@ -1727,6 +1937,27 @@ export function GuestQrClient() {
                       ))}
                     </div>
 
+                    {/* Feature #8: AI Style Transformation Pills */}
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                      <span className="mr-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Art Style:
+                      </span>
+                      {ART_TRANSFORM_STYLES.map((st) => (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => handleSelectArtTransform(st.id)}
+                          className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
+                            artTransform === st.id
+                              ? "bg-indigo-500 text-white"
+                              : "bg-white/[0.07] text-slate-300 hover:bg-white/15"
+                          }`}
+                        >
+                          {st.label}
+                        </button>
+                      ))}
+                    </div>
+
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                       <div className="flex min-w-[200px] flex-1 items-center gap-3">
                         <span className="text-[11px] text-slate-400">Drag compare:</span>
@@ -1878,6 +2109,301 @@ export function GuestQrClient() {
                 </div>
               </div>
             </motion.div>
+          </div>,
+          document.body
+        )}
+
+      {/* MODULE 03 (P3 #11): Cinematic Memory Video Studio Modal */}
+      {videoOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[220] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="w-full max-w-3xl overflow-hidden rounded-3xl border border-white/15 bg-[#0C0F18] text-white shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-indigo-300">
+                    Module 03 · Cinematic Memory Video
+                  </p>
+                  <h3 className="text-base font-bold">{preview.event_name} — Highlight Reel</h3>
+                </div>
+                <button
+                  onClick={() => {
+                    if (videoBlobUrl) URL.revokeObjectURL(videoBlobUrl);
+                    setVideoOpen(false);
+                  }}
+                  className="rounded-lg bg-white/10 p-2 text-slate-300 hover:bg-white/20"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="p-5 sm:p-6">
+                <div className="relative aspect-[16/9] w-full overflow-hidden rounded-2xl border border-white/10 bg-black">
+                  {videoBlobUrl ? (
+                    <video src={videoBlobUrl} controls autoPlay className="h-full w-full object-contain" />
+                  ) : (
+                    (() => {
+                      const srcList = hasActiveFaceResults && matchedGalleryItems.length > 0 ? matchedGalleryItems : galleryItems;
+                      const current = srcList[videoSlideIdx % Math.max(1, srcList.length)];
+                      return current ? (
+                        <>
+                          <img
+                            src={current.thumbnail_url}
+                            alt=""
+                            className="absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-xl"
+                          />
+                          <motion.img
+                            key={current.id}
+                            src={current.thumbnail_url}
+                            alt={current.file_name}
+                            initial={{ opacity: 0, scale: 0.96 }}
+                            animate={{ opacity: 1, scale: 1.03 }}
+                            transition={{ duration: 2.2, ease: "easeOut" }}
+                            className="relative h-full w-full object-contain p-5"
+                          />
+                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-4 text-center">
+                            <p className="text-sm font-bold text-white">{preview.event_name}</p>
+                            <p className="text-[11px] italic text-amber-300">
+                              &ldquo;{generateSlideQuote(preview.event_name, "Special Events", videoSlideIdx, 2)}&rdquo;
+                            </p>
+                          </div>
+                        </>
+                      ) : null;
+                    })()
+                  )}
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-[11px] text-slate-400">
+                    {videoRecording
+                      ? `Rendering cinematic WebM video... ${videoProgress}%`
+                      : downloadsUnlocked
+                      ? "Generate & download a smooth Ken Burns WebM memory reel."
+                      : "Live preview — match your selfie to unlock video export."}
+                  </p>
+                  {downloadsUnlocked && (
+                    <div className="flex items-center gap-2">
+                      {!videoBlobUrl ? (
+                        <Button
+                          size="sm"
+                          disabled={videoRecording}
+                          onClick={handleGenerateMemoryVideo}
+                          className="bg-indigo-500 text-white hover:bg-indigo-400"
+                        >
+                          {videoRecording ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Film className="h-3.5 w-3.5" />
+                          )}
+                          {videoRecording ? `Creating ${videoProgress}%` : "Generate Video"}
+                        </Button>
+                      ) : (
+                        <a
+                          href={videoBlobUrl}
+                          download={`${preview.event_name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-memory-reel.webm`}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                        >
+                          <Download className="h-3.5 w-3.5" /> Download Video (.webm)
+                        </a>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          </div>,
+          document.body
+        )}
+
+      {/* MODULE 03 (P3 #12): Photo Frame Designer Modal */}
+      {frameTarget &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[220] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="w-full max-w-3xl overflow-hidden rounded-3xl border border-white/15 bg-[#0C0F18] text-white shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-amber-300">
+                    Module 03 · Photo Frame Designer
+                  </p>
+                  <h3 className="text-base font-bold">Wall-Art Print Frame Studio</h3>
+                </div>
+                <button
+                  onClick={() => setFrameTarget(null)}
+                  className="rounded-lg bg-white/10 p-2 text-slate-300 hover:bg-white/20"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="p-5 sm:p-6">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {WALL_FRAME_STYLES.map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => {
+                          setFrameStyle(f.id);
+                          rebuildFramePreview(frameTarget, f.id, frameMatWidth);
+                        }}
+                        className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                          frameStyle === f.id
+                            ? "bg-amber-400 text-slate-950"
+                            : "bg-white/10 text-slate-300 hover:bg-white/20"
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="flex items-center gap-2 text-[11px] text-slate-300">
+                    Mat {frameMatWidth}px
+                    <input
+                      type="range"
+                      min={36}
+                      max={130}
+                      step={8}
+                      value={frameMatWidth}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        setFrameMatWidth(v);
+                        rebuildFramePreview(frameTarget, frameStyle, v);
+                      }}
+                      className="w-20 accent-amber-400"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex max-h-[58vh] w-full items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-black/50 p-4">
+                  {frameBusy ? (
+                    <Loader2 className="h-7 w-7 animate-spin text-amber-300" />
+                  ) : framePreviewUrl ? (
+                    <img src={framePreviewUrl} alt="Framed print preview" className="max-h-[52vh] w-auto object-contain shadow-2xl" />
+                  ) : null}
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] text-slate-400">
+                    {downloadsUnlocked
+                      ? "Ready to download as print-ready PNG frame."
+                      : "Preview only — match your selfie to unlock framed PNG download."}
+                  </p>
+                  {downloadsUnlocked && framePreviewUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const a = document.createElement("a");
+                        a.href = framePreviewUrl;
+                        a.download = `framed-${frameTarget.file_name || "photo"}.png`;
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Download Framed PNG
+                    </button>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          </div>,
+          document.body
+        )}
+
+      {/* MODULE 04 (P3 #18): Floating AI Photo Assistant */}
+      {view === "gallery" &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed bottom-5 right-5 z-[180] flex flex-col items-end gap-2">
+            <AnimatePresence>
+              {assistantOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: 12, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 10, scale: 0.96 }}
+                  className="w-80 overflow-hidden rounded-2xl border border-white/15 bg-[#0C0F18]/95 text-white shadow-2xl backdrop-blur-2xl"
+                >
+                  <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="h-4 w-4 text-amber-300" />
+                      <span className="text-xs font-bold">AI Photo Assistant</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAssistantOpen(false)}
+                      className="text-slate-400 hover:text-white"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <div className="max-h-56 space-y-2 overflow-y-auto p-3 text-[11px]">
+                    {assistantMessages.map((msg, idx) => (
+                      <div
+                        key={idx}
+                        className={`rounded-xl px-3 py-2 ${
+                          msg.role === "ai"
+                            ? "bg-white/[0.08] text-slate-100"
+                            : "ml-6 bg-amber-400/90 font-semibold text-slate-950"
+                        }`}
+                      >
+                        {msg.text}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1 border-t border-white/10 px-3 py-2">
+                    {["family photos", "timeline", "collage", "memory video", "frame"].map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => handleAssistantCommand(c)}
+                        className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-amber-400 hover:text-slate-950"
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleAssistantCommand();
+                    }}
+                    className="flex gap-1.5 border-t border-white/10 p-2.5"
+                  >
+                    <input
+                      value={assistantInput}
+                      onChange={(e) => setAssistantInput(e.target.value)}
+                      placeholder="Ask AI..."
+                      className="flex-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1.5 text-xs text-white placeholder-slate-400 focus:border-amber-400 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-400 text-slate-950 hover:bg-amber-300"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                    </button>
+                  </form>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <motion.button
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.96 }}
+              type="button"
+              onClick={() => setAssistantOpen((o) => !o)}
+              className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-amber-400 to-indigo-500 px-4 py-2.5 text-xs font-bold text-slate-950 shadow-xl shadow-indigo-500/30"
+            >
+              <MessageSquare className="h-4 w-4" />
+              Ask AI
+            </motion.button>
           </div>,
           document.body
         )}

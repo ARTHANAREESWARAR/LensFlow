@@ -12,6 +12,7 @@ import {
   detectSmartFocusPoint,
   type SmartFocusPoint,
 } from "@/lib/album/face-crop";
+import type { CollageTemplateDef } from "@/lib/ai/collage-templates";
 
 export type BackgroundEnhanceMode =
   | "natural"
@@ -789,6 +790,275 @@ function drawQuoteNoteCard(
 
   // Tape strip pinning the note card
   drawWashiTape(ctx, cx, cy - h / 2 + 4, 130, 32, rot + 0.04, tapeColor, gingham);
+}
+
+function drawConfetti(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  colors: string[],
+  seed = 77
+) {
+  const rng = makeRng(seed);
+  ctx.save();
+  for (let i = 0; i < 64; i++) {
+    const x = rng() * w;
+    const y = rng() * h * 0.42;
+    const rw = 8 + rng() * 14;
+    const rh = 4 + rng() * 7;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rng() * Math.PI);
+    ctx.globalAlpha = 0.72;
+    ctx.fillStyle = colors[i % colors.length];
+    ctx.fillRect(-rw / 2, -rh / 2, rw, rh);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawStadiumBeams(ctx: CanvasRenderingContext2D, w: number, h: number, accent: string) {
+  ctx.save();
+  ctx.globalAlpha = 0.16;
+  const g1 = ctx.createLinearGradient(0, 0, w * 0.55, h * 0.55);
+  g1.addColorStop(0, accent);
+  g1.addColorStop(1, "transparent");
+  ctx.fillStyle = g1;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(w * 0.28, 0);
+  ctx.lineTo(w * 0.65, h * 0.55);
+  ctx.lineTo(w * 0.12, h * 0.55);
+  ctx.closePath();
+  ctx.fill();
+
+  const g2 = ctx.createLinearGradient(w, 0, w * 0.45, h * 0.55);
+  g2.addColorStop(0, accent);
+  g2.addColorStop(1, "transparent");
+  ctx.fillStyle = g2;
+  ctx.beginPath();
+  ctx.moveTo(w, 0);
+  ctx.lineTo(w * 0.72, 0);
+  ctx.lineTo(w * 0.35, h * 0.55);
+  ctx.lineTo(w * 0.88, h * 0.55);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Renders any of the 106 original event-specific collage templates using
+ * 7 handcrafted Canvas 2D engines (Scrapbook, Torn Paper, Polaroid Tape,
+ * Royal Story, 35mm Film Strip, Magazine Cover & Gold Editorial).
+ */
+export async function renderCollageFromTemplate(params: {
+  template: CollageTemplateDef;
+  imageUrls: string[];
+  title: string;
+  eventType?: string;
+  eventDateLabel?: string;
+  customQuote?: string;
+}): Promise<string> {
+  const { template, imageUrls, title, eventType, eventDateLabel, customQuote } = params;
+  const palette = template.palette;
+  const isDark = palette.isDark;
+  const richQuote =
+    customQuote && customQuote.trim().length > 10
+      ? customQuote.trim()
+      : generateRichCollageQuote(title, eventType, template.quoteSeed);
+
+  // Delegate base 4 engines smoothly via unified helper or custom render for the 3 new engines
+  if (
+    template.engine === "film_strip" ||
+    template.engine === "magazine_cover" ||
+    template.engine === "gold_editorial"
+  ) {
+    const W = 1080;
+    const H = 1480;
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return "";
+
+    const imgs = await Promise.all(
+      imageUrls.map(async (u, i) => {
+        const img = await loadImg(u);
+        if (!img) return null;
+        const focus = await detectSmartFocusPoint(`tpl_${template.id}_${i}`, img);
+        return { img, focus };
+      })
+    );
+    const validImgs = imgs.filter(
+      (x): x is { img: HTMLImageElement; focus: SmartFocusPoint } => Boolean(x)
+    );
+    const pick = (i: number) =>
+      validImgs.length > 0 ? validImgs[i % validImgs.length] : undefined;
+
+    drawPaperTexture(ctx, W, H, palette.bg, isDark);
+    if (template.decor === "stadium") drawStadiumBeams(ctx, W, H, palette.accent);
+    if (template.decor === "confetti") {
+      drawConfetti(ctx, W, H, [palette.accent, palette.tape, "#F59E0B", "#34D399", "#F472B6"]);
+    }
+
+    if (template.engine === "film_strip") {
+      // Classic 35mm analog film strip reel with sprocket holes
+      ctx.fillStyle = palette.bgDeep;
+      ctx.fillRect(108, 0, W - 216, H);
+
+      // Sprocket holes on left & right rails
+      ctx.fillStyle = isDark ? "rgba(255,255,255,0.22)" : "rgba(0,0,0,0.22)";
+      for (let y = 26; y < H; y += 58) {
+        ctx.beginPath();
+        ctx.roundRect(132, y, 36, 30, 6);
+        ctx.roundRect(W - 168, y, 36, 30, 6);
+        ctx.fill();
+      }
+
+      // Film top title
+      ctx.fillStyle = palette.accent;
+      ctx.textAlign = "center";
+      ctx.font = "bold 20px 'Courier New', monospace";
+      ctx.fillText(`●  ${template.subtitleTag.toUpperCase()}  ·  ${(eventDateLabel || "FILM 400").toUpperCase()}`, W / 2, 56);
+
+      ctx.fillStyle = palette.text;
+      ctx.font = "italic bold 56px Georgia, serif";
+      ctx.fillText(title, W / 2, 120);
+
+      // 3 crisp stacked film frames
+      const frameW = W - 380;
+      const frameH = 310;
+      [165, 505, 845].forEach((fy, idx) => {
+        ctx.fillStyle = "#08080A";
+        ctx.fillRect(190, fy, frameW, frameH);
+        const entry = pick(idx);
+        if (entry) {
+          drawSmartCoverImage(ctx, entry.img, 198, fy + 8, frameW - 16, frameH - 16, entry.focus);
+        }
+        ctx.fillStyle = palette.accent;
+        ctx.font = "bold 16px 'Courier New', monospace";
+        ctx.textAlign = "right";
+        ctx.fillText(`0${idx + 1}A`, W - 195, fy + frameH + 22);
+      });
+
+      // Rich quote footer on dark film base
+      ctx.fillStyle = palette.text;
+      ctx.font = "italic 24px Georgia, serif";
+      drawWrappedText(ctx, `“${richQuote}”`, W / 2, 1245, frameW, 34, "center");
+      return canvas.toDataURL("image/png");
+    }
+
+    if (template.engine === "magazine_cover") {
+      // Vogue / Editorial Magazine Cover Layout
+      ctx.strokeStyle = palette.accent;
+      ctx.lineWidth = 4;
+      ctx.strokeRect(28, 28, W - 56, H - 56);
+
+      ctx.fillStyle = palette.accent;
+      ctx.textAlign = "center";
+      ctx.font = "bold 20px 'Courier New', monospace";
+      ctx.fillText(`${template.subtitleTag.toUpperCase()}   ·   ${(eventDateLabel || "SPECIAL EDITION").toUpperCase()}`, W / 2, 82);
+
+      // Giant masthead title
+      ctx.fillStyle = palette.text;
+      ctx.font = "bold 88px Georgia, serif";
+      ctx.fillText(title.toUpperCase().slice(0, 18), W / 2, 180);
+
+      // Big hero cover photo
+      const hero = pick(0);
+      drawFramedPrint(ctx, hero, { cx: W / 2, cy: 565, w: 860, h: 620, border: 14, frameColor: palette.frame });
+
+      // 3 crisp teaser thumbnails below hero
+      drawFramedPrint(ctx, pick(1), { cx: 230, cy: 1055, w: 255, h: 245, border: 10, frameColor: palette.frame });
+      drawFramedPrint(ctx, pick(2), { cx: 540, cy: 1055, w: 255, h: 245, border: 10, frameColor: palette.frame });
+      drawFramedPrint(ctx, pick(3), { cx: 850, cy: 1055, w: 255, h: 245, border: 10, frameColor: palette.frame });
+
+      // Editorial quote block at bottom
+      ctx.fillStyle = palette.text;
+      ctx.font = "italic 24px Georgia, serif";
+      drawWrappedText(ctx, `“${richQuote}”`, W / 2, 1270, 880, 34, "center");
+      return canvas.toDataURL("image/png");
+    }
+
+    // gold_editorial: Double gold foil frame + symmetric hero & 4 side/bottom prints
+    ctx.strokeStyle = palette.accent;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(28, 28, W - 56, H - 56);
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(42, 42, W - 84, H - 84);
+
+    if (template.decor === "stars") {
+      drawStarDoodle(ctx, 130, 120, 20, palette.accent, 0.2);
+      drawStarDoodle(ctx, W - 130, 120, 20, palette.accent, -0.2);
+    }
+    if (template.decor === "botanical") {
+      drawBotanicalSprig(ctx, 50, 70, 0.3, 210, palette.accent);
+      drawBotanicalSprig(ctx, W - 50, 70, Math.PI - 0.3, 210, palette.accent);
+    }
+
+    ctx.fillStyle = palette.accent;
+    ctx.textAlign = "center";
+    ctx.font = "bold 20px Georgia, serif";
+    ctx.fillText(template.subtitleTag.toUpperCase(), W / 2, 108);
+
+    ctx.fillStyle = palette.text;
+    ctx.font = "italic bold 68px Georgia, serif";
+    ctx.fillText(title, W / 2, 182);
+
+    // Tall centered luxury hero + 4 balanced corners
+    drawFramedPrint(ctx, pick(0), { cx: W / 2, cy: 545, w: 600, h: 520, border: 16, frameColor: palette.frame });
+    drawFramedPrint(ctx, pick(1), { cx: 230, cy: 995, w: 235, h: 255, border: 12, frameColor: palette.frame, rot: -0.02 });
+    drawFramedPrint(ctx, pick(2), { cx: 540, cy: 1005, w: 255, h: 255, border: 12, frameColor: palette.frame });
+    drawFramedPrint(ctx, pick(3), { cx: 850, cy: 995, w: 235, h: 255, border: 12, frameColor: palette.frame, rot: 0.02 });
+
+    ctx.fillStyle = palette.accent;
+    ctx.font = "italic 23px Georgia, serif";
+    drawWrappedText(ctx, `“${richQuote}”`, W / 2, 1245, 840, 34, "center");
+    ctx.fillStyle = palette.text;
+    ctx.globalAlpha = 0.7;
+    ctx.font = "bold 16px 'Courier New', monospace";
+    ctx.fillText((eventDateLabel || "TIMELESS MEMORIES").toUpperCase(), W / 2, 1395);
+    ctx.globalAlpha = 1;
+    return canvas.toDataURL("image/png");
+  }
+
+  // For scrapbook_kraft, torn_paper, polaroid_tape, story_mosaic: reuse engine with template palette!
+  const themeKey: CollageThemeId = isDark
+    ? "obsidian"
+    : template.palette.bg.toLowerCase().includes("f5") || template.palette.bg.toLowerCase().includes("f7") || template.palette.bg.toLowerCase().includes("fa")
+    ? "ivory"
+    : "kraft";
+
+  // Temporarily override active palette with template's exact custom colors
+  const themeIdx = COLLAGE_THEMES.findIndex((t) => t.id === themeKey);
+  const orig = themeIdx >= 0 ? { ...COLLAGE_THEMES[themeIdx] } : null;
+  if (themeIdx >= 0) {
+    COLLAGE_THEMES[themeIdx] = {
+      ...COLLAGE_THEMES[themeIdx],
+      bg: palette.bg,
+      bgDeep: palette.bgDeep,
+      paper: palette.paper,
+      frame: palette.frame,
+      text: palette.text,
+      accent: palette.accent,
+      tape: palette.tape,
+    };
+  }
+  try {
+    return await renderCollageDataUrl({
+      imageUrls,
+      layout: template.engine,
+      theme: themeKey,
+      title,
+      quote: richQuote,
+      eventType,
+      eventDateLabel,
+    });
+  } finally {
+    if (themeIdx >= 0 && orig) {
+      COLLAGE_THEMES[themeIdx] = orig;
+    }
+  }
 }
 
 /* -------------------------------------------------------------------------- */

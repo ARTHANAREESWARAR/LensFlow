@@ -52,10 +52,18 @@ import {
   applyBackgroundEnhanceMode,
   generateRichCollageQuote,
   renderCollageDataUrl,
+  renderCollageFromTemplate,
   type BackgroundEnhanceMode,
   type CollageLayoutId,
   type CollageThemeId,
 } from "@/lib/ai/collage";
+import {
+  ALL_COLLAGE_TEMPLATES,
+  COLLAGE_CATEGORIES,
+  getMatchedCollageTemplates,
+  type CollageCategory,
+  type CollageTemplateDef,
+} from "@/lib/ai/collage-templates";
 import {
   ART_TRANSFORM_STYLES,
   WALL_FRAME_STYLES,
@@ -182,10 +190,12 @@ export function GuestQrClient() {
   const [enhancedPreviewUrl, setEnhancedPreviewUrl] = useState<string | null>(null);
   const [compareSlider, setCompareSlider] = useState(50);
 
-  // Module 03 P2: Editorial Scrapbook Photo Collage Modal
+  // Module 03 P2: 106-Template Editorial Scrapbook Photo Collage Library
   const [collageOpen, setCollageOpen] = useState(false);
   const [collageLayout, setCollageLayout] = useState<CollageLayoutId>("scrapbook_kraft");
   const [collageTheme, setCollageTheme] = useState<CollageThemeId>("kraft");
+  const [selectedCollageTplId, setSelectedCollageTplId] = useState<string>("");
+  const [collageCatFilter, setCollageCatFilter] = useState<"ai_matched" | "all" | CollageCategory>("ai_matched");
   const [collagePreviewUrl, setCollagePreviewUrl] = useState<string | null>(null);
   const [collageBusy, setCollageBusy] = useState(false);
 
@@ -758,6 +768,34 @@ export function GuestQrClient() {
     }
   };
 
+  // Build a collage preview using any of the 106 original event templates
+  const rebuildCollageFromTemplate = async (tpl: CollageTemplateDef) => {
+    if (!preview) return;
+    const source = beautyRankedItems.length > 0 ? beautyRankedItems : galleryItems;
+    const urls = source
+      .slice(0, 6)
+      .map((it) => it.thumbnail_url || it.download_url)
+      .filter((u): u is string => Boolean(u));
+    if (urls.length === 0) return;
+
+    setSelectedCollageTplId(tpl.id);
+    setCollageBusy(true);
+    try {
+      const dataUrl = await renderCollageFromTemplate({
+        template: tpl,
+        imageUrls: urls,
+        title: preview.event_name,
+        eventType: preview.event_type,
+        eventDateLabel: formatDate(preview.event_date),
+      });
+      setCollagePreviewUrl(dataUrl);
+      // Sync inline Collage tab preview too when guest picks a favorite template!
+      if (dataUrl) setAutoCollageUrl(dataUrl);
+    } finally {
+      setCollageBusy(false);
+    }
+  };
+
   // Module 03 (P2): Build Instant Photo Collage PNG using beauty-ranked photos
   const rebuildCollagePreview = async (
     layout: CollageLayoutId,
@@ -795,7 +833,17 @@ export function GuestQrClient() {
 
   const openCollageMaker = () => {
     setCollageOpen(true);
-    rebuildCollagePreview(collageLayout, collageTheme);
+    if (!preview) return;
+    const matched = getMatchedCollageTemplates(preview.event_name, preview.event_type).templates;
+    const current =
+      ALL_COLLAGE_TEMPLATES.find((t) => t.id === selectedCollageTplId) ??
+      matched[0] ??
+      ALL_COLLAGE_TEMPLATES[0];
+    if (current) {
+      rebuildCollageFromTemplate(current);
+    } else {
+      rebuildCollagePreview(collageLayout, collageTheme);
+    }
   };
 
   const hasActiveFaceResults =
@@ -859,16 +907,16 @@ export function GuestQrClient() {
           .filter((u): u is string => Boolean(u));
         const quote = generateSlideQuote(preview.event_name, "Special Events", 0, 1);
 
-        // 1. Auto-create Editorial Scrapbook Collage PNG with heartfelt AI quote
-        const richQuote = generateRichCollageQuote(preview.event_name, preview.event_type, 0);
+        // 1. Auto-create Collage using #1 AI-matched template from 106-template library
+        const matchedCollages = getMatchedCollageTemplates(preview.event_name, preview.event_type);
+        const topCollageTpl = matchedCollages.templates[0] ?? ALL_COLLAGE_TEMPLATES[0];
+        if (topCollageTpl) setSelectedCollageTplId(topCollageTpl.id);
         const collagePromise =
-          urls.length > 0
-            ? renderCollageDataUrl({
+          urls.length > 0 && topCollageTpl
+            ? renderCollageFromTemplate({
+                template: topCollageTpl,
                 imageUrls: urls,
-                layout: "scrapbook_kraft",
-                theme: "kraft",
                 title: preview.event_name,
-                quote: richQuote,
                 eventType: preview.event_type,
                 eventDateLabel: formatDate(preview.event_date),
               })
@@ -2850,110 +2898,186 @@ export function GuestQrClient() {
           document.body
         )}
 
-      {/* MODULE 03 (P2): Instant Photo Collage Maker Modal */}
+      {/* MODULE 03 (P2): 106-Template Editorial Scrapbook Collage Studio */}
       {collageOpen &&
         typeof document !== "undefined" &&
         createPortal(
-          <div className="fixed inset-0 z-[215] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md">
+          <div className="fixed inset-0 z-[215] flex items-center justify-center bg-black/88 p-3 backdrop-blur-md sm:p-5">
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
+              initial={{ opacity: 0, scale: 0.96 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ duration: 0.25, ease: EASE_LUXURY }}
-              className="w-full max-w-4xl overflow-hidden rounded-3xl border border-white/15 bg-[#0C0F18] text-white shadow-2xl"
+              className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0C0F18] text-white shadow-2xl"
             >
-              <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
+              <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-5 py-3.5 sm:px-6">
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-emerald-300">
-                    Module 03 · AI Photo Collage
+                    106 Event Collage Templates · AI Matched
                   </p>
-                  <h3 className="text-base font-bold">Instant Shareable Collage</h3>
+                  <h3 className="text-base font-bold sm:text-lg">
+                    Editorial Scrapbook Collage Studio
+                  </h3>
                 </div>
                 <button
                   onClick={() => setCollageOpen(false)}
-                  className="rounded-lg bg-white/10 p-2 text-slate-300 hover:bg-white/20"
+                  className="rounded-xl bg-white/10 p-2 text-slate-300 hover:bg-white/20"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
-              <div className="p-5 sm:p-6">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {COLLAGE_LAYOUTS.map((l) => (
-                      <button
-                        key={l.id}
-                        type="button"
-                        onClick={() => {
-                          setCollageLayout(l.id);
-                          rebuildCollagePreview(l.id, collageTheme);
-                        }}
-                        className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
-                          collageLayout === l.id
-                            ? "bg-amber-400 text-slate-950"
-                            : "bg-white/10 text-slate-300 hover:bg-white/20"
-                        }`}
-                      >
-                        {l.label}
-                      </button>
-                    ))}
+              <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 sm:p-6 lg:grid-cols-12">
+                {/* Left: Live Poster Preview */}
+                <div className="flex flex-col gap-3 lg:col-span-5">
+                  <div className="flex aspect-[1080/1480] max-h-[540px] w-full items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-black/50 p-2">
+                    {collageBusy ? (
+                      <div className="flex flex-col items-center gap-2 text-slate-300">
+                        <Loader2 className="h-7 w-7 animate-spin text-amber-300" />
+                        <span className="text-xs">Rendering scrapbook poster...</span>
+                      </div>
+                    ) : collagePreviewUrl ? (
+                      <img
+                        src={collagePreviewUrl}
+                        alt="Collage Preview"
+                        className="h-full w-full rounded-xl object-contain"
+                      />
+                    ) : (
+                      <p className="text-xs text-slate-400">No photos available.</p>
+                    )}
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {COLLAGE_THEMES.map((t) => (
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-400">
+                      {downloadsUnlocked
+                        ? "High-res 1080×1480 PNG ready."
+                        : "Match your selfie to unlock PNG download."}
+                    </span>
+                    {downloadsUnlocked && collagePreviewUrl && (
                       <button
-                        key={t.id}
                         type="button"
                         onClick={() => {
-                          setCollageTheme(t.id);
-                          rebuildCollagePreview(collageLayout, t.id);
+                          const a = document.createElement("a");
+                          a.href = collagePreviewUrl;
+                          a.download = `${preview.event_name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${selectedCollageTplId || "collage"}.png`;
+                          document.body.appendChild(a);
+                          a.click();
+                          a.remove();
+                          setHasSavedAny(true);
                         }}
-                        className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
-                          collageTheme === t.id
-                            ? "bg-indigo-500 text-white"
-                            : "bg-white/10 text-slate-300 hover:bg-white/20"
-                        }`}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
                       >
-                        {t.label}
+                        <Download className="h-3.5 w-3.5" /> Download PNG
                       </button>
-                    ))}
+                    )}
                   </div>
                 </div>
 
-                <div className="flex aspect-[16/11] w-full items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-black/50">
-                  {collageBusy ? (
-                    <Loader2 className="h-7 w-7 animate-spin text-amber-300" />
-                  ) : collagePreviewUrl ? (
-                    <img
-                      src={collagePreviewUrl}
-                      alt="Collage Preview"
-                      className="h-full w-full object-contain"
-                    />
-                  ) : (
-                    <p className="text-xs text-slate-400">No photos available for collage.</p>
-                  )}
-                </div>
-
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-[11px] text-slate-400">
-                    {downloadsUnlocked
-                      ? "Ready to download in high-resolution PNG."
-                      : "Preview only — match your selfie to unlock collage download."}
-                  </p>
-                  {downloadsUnlocked && collagePreviewUrl && (
+                {/* Right: 106-Template AI Library Picker */}
+                <div className="flex min-h-0 flex-col gap-3 lg:col-span-7">
+                  {/* Category Filter Pills */}
+                  <div className="no-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto pb-1 sm:flex-wrap">
                     <button
                       type="button"
-                      onClick={() => {
-                        const a = document.createElement("a");
-                        a.href = collagePreviewUrl;
-                        a.download = `${preview.event_name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-collage.png`;
-                        document.body.appendChild(a);
-                        a.click();
-                        a.remove();
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                      onClick={() => setCollageCatFilter("ai_matched")}
+                      className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                        collageCatFilter === "ai_matched"
+                          ? "bg-amber-400 text-slate-950"
+                          : "bg-white/10 text-slate-300 hover:bg-white/20"
+                      }`}
                     >
-                      <Download className="h-3.5 w-3.5" /> Download Collage PNG
+                      AI Matched
                     </button>
-                  )}
+                    <button
+                      type="button"
+                      onClick={() => setCollageCatFilter("all")}
+                      className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                        collageCatFilter === "all"
+                          ? "bg-indigo-500 text-white"
+                          : "bg-white/10 text-slate-300 hover:bg-white/20"
+                      }`}
+                    >
+                      All {ALL_COLLAGE_TEMPLATES.length}
+                    </button>
+                    {COLLAGE_CATEGORIES.map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setCollageCatFilter(cat.id)}
+                        className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                          collageCatFilter === cat.id
+                            ? "bg-emerald-500 text-slate-950"
+                            : "bg-white/[0.07] text-slate-300 hover:bg-white/15"
+                        }`}
+                      >
+                        {cat.label} ({cat.count})
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Scrollable Template Grid */}
+                  <div className="grid max-h-[470px] grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3">
+                    {(() => {
+                      const list =
+                        collageCatFilter === "ai_matched"
+                          ? getMatchedCollageTemplates(preview.event_name, preview.event_type)
+                              .templates
+                          : collageCatFilter === "all"
+                          ? ALL_COLLAGE_TEMPLATES
+                          : ALL_COLLAGE_TEMPLATES.filter((t) => t.category === collageCatFilter);
+                      return list.map((tpl) => {
+                        const active = selectedCollageTplId === tpl.id;
+                        return (
+                          <button
+                            key={tpl.id}
+                            type="button"
+                            onClick={() => rebuildCollageFromTemplate(tpl)}
+                            className={`group rounded-2xl border p-2.5 text-left transition ${
+                              active
+                                ? "border-amber-400 bg-amber-400/15 shadow-lg shadow-amber-500/15"
+                                : "border-white/10 bg-white/[0.04] hover:border-white/25 hover:bg-white/[0.08]"
+                            }`}
+                          >
+                            {/* Palette & Style Preview Bar */}
+                            <div
+                              className="relative flex h-16 items-center justify-center overflow-hidden rounded-xl border border-black/15 p-2"
+                              style={{ backgroundColor: tpl.palette.bg }}
+                            >
+                              <div
+                                className="h-9 w-7 -rotate-6 rounded-[2px] shadow"
+                                style={{ backgroundColor: tpl.palette.frame }}
+                              />
+                              <div
+                                className="mx-[-6px] z-10 h-10 w-8 rounded-[2px] shadow-md"
+                                style={{
+                                  backgroundColor: tpl.palette.paper,
+                                  border: `1.5px solid ${tpl.palette.accent}`,
+                                }}
+                              />
+                              <div
+                                className="h-9 w-7 rotate-6 rounded-[2px] shadow"
+                                style={{ backgroundColor: tpl.palette.frame }}
+                              />
+                              <span
+                                className="absolute right-1.5 top-1 rounded-full px-1.5 py-0.5 text-[8px] font-bold uppercase"
+                                style={{
+                                  backgroundColor: tpl.palette.accent,
+                                  color: tpl.palette.isDark ? "#0A0C12" : "#FFFFFF",
+                                }}
+                              >
+                                {tpl.slots}P
+                              </span>
+                            </div>
+                            <p className="mt-2 truncate text-[11px] font-bold text-white">
+                              {tpl.name}
+                            </p>
+                            <p className="truncate text-[10px] text-slate-400">
+                              {tpl.categoryLabel} · {tpl.engine.replace(/_/g, " ")}
+                            </p>
+                          </button>
+                        );
+                      });
+                    })()}
+                  </div>
                 </div>
               </div>
             </motion.div>

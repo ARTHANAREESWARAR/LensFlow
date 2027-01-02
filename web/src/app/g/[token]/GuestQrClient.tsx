@@ -66,13 +66,18 @@ import {
 } from "@/lib/ai/collage-templates";
 import {
   ART_TRANSFORM_STYLES,
+  VIDEO_REEL_THEMES,
   WALL_FRAME_STYLES,
   applyArtStyleTransform,
+  getRecommendedFrameForEvent,
+  getRecommendedVideoTheme,
   recordMemoryVideoWebm,
   renderFramedPhotoDataUrl,
   type ArtTransformStyleId,
   type FrameStyleId,
+  type VideoReelThemeId,
 } from "@/lib/ai/p3-studio";
+import { PRO_ART_STYLES } from "@/lib/album/styles";
 import {
   classifyEventCategory,
   exportAlbumToPdf,
@@ -92,6 +97,7 @@ import {
   SpotlightCard,
 } from "@/components/ui/MotionPrimitives";
 import type {
+  AlbumArtStyle,
   AlbumProject,
   EventPublicPreview,
   EventRecord,
@@ -205,6 +211,7 @@ export function GuestQrClient() {
   // Module 03 P3: Cinematic Memory Video (#11)
   const [videoOpen, setVideoOpen] = useState(false);
   const [videoSlideIdx, setVideoSlideIdx] = useState(0);
+  const [videoThemeId, setVideoThemeId] = useState<VideoReelThemeId>("golden_doc");
   const [videoRecording, setVideoRecording] = useState(false);
   const [videoProgress, setVideoProgress] = useState(0);
   const [videoBlobUrl, setVideoBlobUrl] = useState<string | null>(null);
@@ -642,12 +649,14 @@ export function GuestQrClient() {
     setVideoRecording(true);
     setVideoProgress(0);
     try {
-      const quote = generateSlideQuote(preview.event_name, "Special Events", 0, 2);
+      const richQuote = generateRichCollageQuote(preview.event_name, preview.event_type, 1);
       const blob = await recordMemoryVideoWebm({
         imageUrls: urls,
         title: preview.event_name,
-        quote,
+        quote: richQuote,
         studioName: preview.studio_name,
+        themeId: videoThemeId,
+        dateLabel: formatDate(preview.event_date),
         onProgress: setVideoProgress,
       });
       if (blob) {
@@ -659,7 +668,7 @@ export function GuestQrClient() {
     }
   };
 
-  // Feature #12: Photo Frame Designer renderer
+  // Feature #12: Museum Wall-Art Photo Frame Designer renderer
   const rebuildFramePreview = async (
     item: PublishedGalleryItem,
     style: FrameStyleId,
@@ -670,15 +679,17 @@ export function GuestQrClient() {
     if (!src) return;
     setFrameBusy(true);
     try {
-      const quote = generateSlideQuote(preview.event_name, "Special Events", 1, 3);
+      const richQuote = generateRichCollageQuote(preview.event_name, preview.event_type, 2);
       const out = await renderFramedPhotoDataUrl({
         imageUrl: src,
         frameId: style,
         matWidthPx: matPx,
         title: preview.event_name,
-        quote,
+        quote: richQuote,
+        dateLabel: formatDate(preview.event_date),
       });
       setFramePreviewUrl(out);
+      if (out) setAutoFrameUrl(out);
     } finally {
       setFrameBusy(false);
     }
@@ -687,10 +698,13 @@ export function GuestQrClient() {
   const openFrameDesigner = (item?: PublishedGalleryItem) => {
     const target = item ?? beautyRankedItems[0] ?? galleryItems[0];
     if (!target) return;
+    const recommended = preview
+      ? getRecommendedFrameForEvent(preview.event_name, preview.event_type)
+      : "classic_gold";
     setFrameTarget(target);
-    setFrameStyle("classic_gold");
+    setFrameStyle(recommended);
     setFrameMatWidth(84);
-    rebuildFramePreview(target, "classic_gold", 84);
+    rebuildFramePreview(target, recommended, 84);
   };
 
   // Feature #18: AI Photo Assistant command handler
@@ -922,15 +936,26 @@ export function GuestQrClient() {
               })
             : Promise.resolve("");
 
-        // 2. Auto-create Classic Gold Framed Hero Print
+        // 2. Auto-create AI-Matched Museum Print Frame with rich full-sentence AI quote
         const heroUrl = urls[0];
+        const recommendedFrame = getRecommendedFrameForEvent(
+          preview.event_name,
+          preview.event_type
+        );
+        const recommendedVidTheme = getRecommendedVideoTheme(
+          preview.event_name,
+          preview.event_type
+        );
+        setFrameStyle(recommendedFrame);
+        setVideoThemeId(recommendedVidTheme);
         const framePromise = heroUrl
           ? renderFramedPhotoDataUrl({
               imageUrl: heroUrl,
-              frameId: "classic_gold",
-              matWidthPx: 72,
+              frameId: recommendedFrame,
+              matWidthPx: 76,
               title: preview.event_name,
-              quote: generateSlideQuote(preview.event_name, "Special Events", 1, 2),
+              quote: generateRichCollageQuote(preview.event_name, preview.event_type, 2),
+              dateLabel: formatDate(preview.event_date),
             })
           : Promise.resolve("");
 
@@ -1952,7 +1977,44 @@ export function GuestQrClient() {
                           </div>
 
                           {autoAlbum ? (
-                            <FlipBookAlbumViewer
+                            <>
+                              {/* Quick Inline AI Album Style Switcher (restyles the 3D book instantly!) */}
+                              <div className="no-scrollbar mb-4 flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1">
+                                <span className="shrink-0 pr-1 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                                  Style:
+                                </span>
+                                {PRO_ART_STYLES.slice(0, 10).map((st) => {
+                                  const activeStyle =
+                                    autoAlbum.spreads[0]?.art_style === st.id;
+                                  return (
+                                    <button
+                                      key={st.id}
+                                      type="button"
+                                      onClick={() =>
+                                        setAutoAlbum((prev) =>
+                                          prev
+                                            ? {
+                                                ...prev,
+                                                spreads: prev.spreads.map((sp) => ({
+                                                  ...sp,
+                                                  art_style: st.id as AlbumArtStyle,
+                                                })),
+                                              }
+                                            : prev
+                                        )
+                                      }
+                                      className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[10px] font-semibold transition ${
+                                        activeStyle
+                                          ? "bg-amber-400 text-slate-950 shadow"
+                                          : "bg-white/10 text-slate-300 hover:bg-white/20 hover:text-white"
+                                      }`}
+                                    >
+                                      {st.shortName || st.name}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <FlipBookAlbumViewer
                               album={autoAlbum}
                               event={{
                                 id: preview.event_id,
@@ -2018,6 +2080,7 @@ export function GuestQrClient() {
                               onViewIndexChange={setAutoAlbumViewIdx}
                               showBleedGuides={false}
                             />
+                            </>
                           ) : (
                             <div className="flex h-64 flex-col items-center justify-center gap-3 rounded-2xl bg-black/30 text-slate-300">
                               <Loader2 className="h-7 w-7 animate-spin text-amber-400" />
@@ -2063,15 +2126,46 @@ export function GuestQrClient() {
                                 </Button>
                               )}
                             </div>
-                            <div className="relative aspect-[16/9] w-full overflow-hidden rounded-2xl bg-black sm:aspect-[21/9]">
+                            {/* Inline Cinema Reel Theme Selector Strip */}
+                            <div className="no-scrollbar mb-3 flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1">
+                              <span className="shrink-0 pr-1 text-[10px] font-bold uppercase tracking-wider text-indigo-300">
+                                Theme:
+                              </span>
+                              {VIDEO_REEL_THEMES.map((th) => (
+                                <button
+                                  key={th.id}
+                                  type="button"
+                                  onClick={() => setVideoThemeId(th.id)}
+                                  className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[10px] font-semibold transition ${
+                                    videoThemeId === th.id
+                                      ? "bg-indigo-500 text-white shadow"
+                                      : "bg-white/10 text-slate-300 hover:bg-white/20"
+                                  }`}
+                                >
+                                  {th.label}
+                                </button>
+                              ))}
+                            </div>
+                            <div
+                              className="relative aspect-[16/9] w-full overflow-hidden rounded-2xl sm:aspect-[21/9]"
+                              style={{
+                                backgroundColor:
+                                  VIDEO_REEL_THEMES.find((t) => t.id === videoThemeId)?.bg ??
+                                  "#080A10",
+                              }}
+                            >
                               {(() => {
                                 const slide = beautyRankedItems[autoReelIdx % beautyRankedItems.length];
+                                const activeReelTheme =
+                                  VIDEO_REEL_THEMES.find((t) => t.id === videoThemeId) ??
+                                  VIDEO_REEL_THEMES[0];
                                 return (
                                   <>
                                     <img
                                       src={slide.thumbnail_url}
                                       alt=""
                                       className="absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-xl"
+                                      style={{ filter: `blur(20px) ${activeReelTheme.filter}` }}
                                     />
                                     <motion.img
                                       key={slide.id}
@@ -2081,10 +2175,14 @@ export function GuestQrClient() {
                                       animate={{ opacity: 1, scale: 1.03 }}
                                       transition={{ duration: 2.4, ease: "easeOut" }}
                                       className="relative h-full w-full object-contain p-3"
+                                      style={{ filter: activeReelTheme.filter }}
                                     />
-                                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-3.5 text-center">
-                                      <p className="text-xs italic text-amber-300 sm:text-sm">
-                                        &ldquo;{generateSlideQuote(preview.event_name, "Special Events", autoReelIdx, 1)}&rdquo;
+                                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent p-3.5 text-center">
+                                      <p
+                                        className="mx-auto max-w-2xl text-xs italic sm:text-sm"
+                                        style={{ color: activeReelTheme.subText }}
+                                      >
+                                        &ldquo;{generateRichCollageQuote(preview.event_name, preview.event_type, autoReelIdx)}&rdquo;
                                       </p>
                                     </div>
                                   </>

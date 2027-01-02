@@ -10,6 +10,8 @@
  * 100% browser-native HTML5 Canvas — $0 free tier, instant, high quality.
  */
 
+import { ALL_FRAME_DESIGNS } from "@/lib/ai/frame-templates";
+
 export type ArtTransformStyleId =
   | "none"
   | "cinema_noir"
@@ -285,14 +287,17 @@ export async function applyArtStyleTransform(
 /** Feature #12: Renders a museum-grade framed wall-art print PNG with double bevel, filigree & wrapped AI quote. */
 export async function renderFramedPhotoDataUrl(params: {
   imageUrl: string;
-  frameId: FrameStyleId;
+  frameId: FrameStyleId | string;
   matWidthPx?: number;
   title: string;
   quote: string;
   dateLabel?: string;
 }): Promise<string> {
   const { imageUrl, frameId, matWidthPx = 86, title, quote, dateLabel } = params;
-  const spec = WALL_FRAME_STYLES.find((f) => f.id === frameId) ?? WALL_FRAME_STYLES[0];
+  const spec =
+    WALL_FRAME_STYLES.find((f) => f.id === frameId) ??
+    ALL_FRAME_DESIGNS.find((f) => f.id === frameId) ??
+    WALL_FRAME_STYLES[0];
   const img = await loadImg(imageUrl);
   if (!img || !img.naturalWidth || !img.naturalHeight) return "";
 

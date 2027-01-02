@@ -65,16 +65,19 @@ import {
   type CollageTemplateDef,
 } from "@/lib/ai/collage-templates";
 import {
+  ALL_FRAME_DESIGNS,
+  FRAME_CATEGORIES,
+  matchBestFramesForEventAndPhotos,
+  type FrameCategory,
+} from "@/lib/ai/frame-templates";
+import {
   ART_TRANSFORM_STYLES,
   VIDEO_REEL_THEMES,
-  WALL_FRAME_STYLES,
   applyArtStyleTransform,
-  getRecommendedFrameForEvent,
   getRecommendedVideoTheme,
   recordMemoryVideoWebm,
   renderFramedPhotoDataUrl,
   type ArtTransformStyleId,
-  type FrameStyleId,
   type VideoReelThemeId,
 } from "@/lib/ai/p3-studio";
 import { PRO_ART_STYLES } from "@/lib/album/styles";
@@ -216,9 +219,10 @@ export function GuestQrClient() {
   const [videoProgress, setVideoProgress] = useState(0);
   const [videoBlobUrl, setVideoBlobUrl] = useState<string | null>(null);
 
-  // Module 03 P3: Photo Frame Designer (#12)
+  // Module 03 P3: 84-Design AI-Matched Photo Frame Designer (#12)
   const [frameTarget, setFrameTarget] = useState<PublishedGalleryItem | null>(null);
-  const [frameStyle, setFrameStyle] = useState<FrameStyleId>("classic_gold");
+  const [frameStyle, setFrameStyle] = useState<string>("classic_f01");
+  const [frameCatFilter, setFrameCatFilter] = useState<"ai_matched" | "all" | FrameCategory>("ai_matched");
   const [frameMatWidth, setFrameMatWidth] = useState(84);
   const [framePreviewUrl, setFramePreviewUrl] = useState<string | null>(null);
   const [frameBusy, setFrameBusy] = useState(false);
@@ -668,10 +672,10 @@ export function GuestQrClient() {
     }
   };
 
-  // Feature #12: Museum Wall-Art Photo Frame Designer renderer
+  // Feature #12: 84-Design AI-Matched Museum Wall-Art Photo Frame Designer renderer
   const rebuildFramePreview = async (
     item: PublishedGalleryItem,
-    style: FrameStyleId,
+    style: string,
     matPx: number
   ) => {
     if (!preview) return;
@@ -699,8 +703,12 @@ export function GuestQrClient() {
     const target = item ?? beautyRankedItems[0] ?? galleryItems[0];
     if (!target) return;
     const recommended = preview
-      ? getRecommendedFrameForEvent(preview.event_name, preview.event_type)
-      : "classic_gold";
+      ? matchBestFramesForEventAndPhotos({
+          eventName: preview.event_name,
+          eventType: preview.event_type,
+          limit: 1,
+        }).frames[0]?.id ?? ALL_FRAME_DESIGNS[0].id
+      : ALL_FRAME_DESIGNS[0].id;
     setFrameTarget(target);
     setFrameStyle(recommended);
     setFrameMatWidth(84);
@@ -936,12 +944,14 @@ export function GuestQrClient() {
               })
             : Promise.resolve("");
 
-        // 2. Auto-create AI-Matched Museum Print Frame with rich full-sentence AI quote
+        // 2. Auto-create AI-Matched Museum Print Frame from 84-design library
         const heroUrl = urls[0];
-        const recommendedFrame = getRecommendedFrameForEvent(
-          preview.event_name,
-          preview.event_type
-        );
+        const recommendedFrame =
+          matchBestFramesForEventAndPhotos({
+            eventName: preview.event_name,
+            eventType: preview.event_type,
+            limit: 1,
+          }).frames[0]?.id ?? ALL_FRAME_DESIGNS[0].id;
         const recommendedVidTheme = getRecommendedVideoTheme(
           preview.event_name,
           preview.event_type
@@ -3288,80 +3298,162 @@ export function GuestQrClient() {
           document.body
         )}
 
-      {/* MODULE 03 (P3 #12): Photo Frame Designer Modal */}
+      {/* MODULE 03 (P3 #12): 84-Design AI-Matched Photo Frame Designer Modal */}
       {frameTarget &&
         typeof document !== "undefined" &&
         createPortal(
-          <div className="fixed inset-0 z-[220] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md">
+          <div className="fixed inset-0 z-[220] flex items-center justify-center bg-black/88 p-3 backdrop-blur-md sm:p-5">
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
+              initial={{ opacity: 0, scale: 0.96 }}
               animate={{ opacity: 1, scale: 1 }}
-              className="w-full max-w-3xl overflow-hidden rounded-3xl border border-white/15 bg-[#0C0F18] text-white shadow-2xl"
+              className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0C0F18] text-white shadow-2xl"
             >
-              <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
+              <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-5 py-3.5 sm:px-6">
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-amber-300">
-                    Module 03 · Photo Frame Designer
+                    84 Museum Frame Designs · AI Matched
                   </p>
-                  <h3 className="text-base font-bold">Wall-Art Print Frame Studio</h3>
+                  <h3 className="text-base font-bold sm:text-lg">Wall-Art Print Frame Studio</h3>
                 </div>
                 <button
                   onClick={() => setFrameTarget(null)}
-                  className="rounded-lg bg-white/10 p-2 text-slate-300 hover:bg-white/20"
+                  className="rounded-xl bg-white/10 p-2 text-slate-300 hover:bg-white/20"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <div className="p-5 sm:p-6">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap gap-1.5">
-                    {WALL_FRAME_STYLES.map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => {
-                          setFrameStyle(f.id);
-                          rebuildFramePreview(frameTarget, f.id, frameMatWidth);
+              <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 sm:p-6 lg:grid-cols-12">
+                {/* Left: Live Framed Print Preview */}
+                <div className="flex flex-col gap-3 lg:col-span-6">
+                  <div className="flex max-h-[54vh] min-h-[280px] w-full items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-black/50 p-4">
+                    {frameBusy ? (
+                      <Loader2 className="h-7 w-7 animate-spin text-amber-300" />
+                    ) : framePreviewUrl ? (
+                      <img src={framePreviewUrl} alt="Framed print preview" className="max-h-[48vh] w-auto object-contain shadow-2xl" />
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 text-[11px] text-slate-300">
+                      Mat Width: {frameMatWidth}px
+                      <input
+                        type="range"
+                        min={36}
+                        max={130}
+                        step={8}
+                        value={frameMatWidth}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setFrameMatWidth(v);
+                          rebuildFramePreview(frameTarget, frameStyle, v);
                         }}
-                        className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
-                          frameStyle === f.id
-                            ? "bg-amber-400 text-slate-950"
-                            : "bg-white/10 text-slate-300 hover:bg-white/20"
+                        className="w-24 accent-amber-400"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* Right: 84-Design AI Library Picker */}
+                <div className="flex min-h-0 flex-col gap-3 lg:col-span-6">
+                  <div className="no-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto pb-1 sm:flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => setFrameCatFilter("ai_matched")}
+                      className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                        frameCatFilter === "ai_matched"
+                          ? "bg-amber-400 text-slate-950"
+                          : "bg-white/10 text-slate-300 hover:bg-white/20"
+                      }`}
+                    >
+                      AI Matched
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFrameCatFilter("all")}
+                      className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                        frameCatFilter === "all"
+                          ? "bg-indigo-500 text-white"
+                          : "bg-white/10 text-slate-300 hover:bg-white/20"
+                      }`}
+                    >
+                      All {ALL_FRAME_DESIGNS.length}
+                    </button>
+                    {FRAME_CATEGORIES.map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setFrameCatFilter(cat.id)}
+                        className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                          frameCatFilter === cat.id
+                            ? "bg-emerald-500 text-slate-950"
+                            : "bg-white/[0.07] text-slate-300 hover:bg-white/15"
                         }`}
                       >
-                        {f.label}
+                        {cat.label} ({cat.count})
                       </button>
                     ))}
                   </div>
-                  <label className="flex items-center gap-2 text-[11px] text-slate-300">
-                    Mat {frameMatWidth}px
-                    <input
-                      type="range"
-                      min={36}
-                      max={130}
-                      step={8}
-                      value={frameMatWidth}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
-                        setFrameMatWidth(v);
-                        rebuildFramePreview(frameTarget, frameStyle, v);
-                      }}
-                      className="w-20 accent-amber-400"
-                    />
-                  </label>
-                </div>
 
-                <div className="flex max-h-[52vh] w-full items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-black/50 p-4">
-                  {frameBusy ? (
-                    <Loader2 className="h-7 w-7 animate-spin text-amber-300" />
-                  ) : framePreviewUrl ? (
-                    <img src={framePreviewUrl} alt="Framed print preview" className="max-h-[46vh] w-auto object-contain shadow-2xl" />
-                  ) : null}
+                  <div className="grid max-h-[380px] grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3">
+                    {(() => {
+                      const list =
+                        frameCatFilter === "ai_matched"
+                          ? matchBestFramesForEventAndPhotos({
+                              eventName: preview.event_name,
+                              eventType: preview.event_type,
+                              limit: 12,
+                            }).frames
+                          : frameCatFilter === "all"
+                          ? ALL_FRAME_DESIGNS
+                          : ALL_FRAME_DESIGNS.filter((f) => f.category === frameCatFilter);
+                      return list.map((f) => {
+                        const active = frameStyle === f.id;
+                        return (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => {
+                              setFrameStyle(f.id);
+                              rebuildFramePreview(frameTarget, f.id, frameMatWidth);
+                            }}
+                            className={`rounded-2xl border p-2 text-left transition ${
+                              active
+                                ? "border-amber-400 bg-amber-400/15 shadow-lg shadow-amber-500/15"
+                                : "border-white/10 bg-white/[0.04] hover:border-white/25 hover:bg-white/[0.08]"
+                            }`}
+                          >
+                            <div
+                              className="flex h-12 items-center justify-center rounded-xl p-1.5"
+                              style={{
+                                backgroundColor: f.outerColor,
+                                border: `2px solid ${f.innerBorder}`,
+                              }}
+                            >
+                              <div
+                                className="h-full w-full rounded-[4px]"
+                                style={{
+                                  backgroundColor: f.matColor,
+                                  border: `1.5px solid ${f.accent}`,
+                                }}
+                              />
+                            </div>
+                            <p className="mt-1.5 truncate text-[10px] font-bold text-white">
+                              {f.label}
+                            </p>
+                            <p className="truncate text-[9px] text-slate-400">
+                              {f.categoryLabel}{f.filigree ? " · Filigree" : ""}
+                            </p>
+                          </button>
+                        );
+                      });
+                    })()}
+                  </div>
                 </div>
+              </div>
 
+              <div className="px-5 pb-4 sm:px-6">
                 {/* Select ANY photo to frame */}
                 {galleryItems.length > 1 && (
-                  <div className="mt-3">
+                  <div className="mt-1">
                     <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                       Choose photo to frame ({galleryItems.length} available):
                     </p>

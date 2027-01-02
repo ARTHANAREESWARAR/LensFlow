@@ -883,9 +883,9 @@ function SpreadSurface({
             </div>
           </div>
         ) : (
-          /* Flexible Gallery Showcase for Watercolor, Double Exposure, Gold L-Frame, Spotlight & Polaroid */
-          <div className="relative flex h-full w-full flex-col justify-between">
-            <div className="flex items-center justify-between">
+          /* Flexible Natural-Aspect Gallery Showcase — zero cropped faces, zero blurry bars, zero bottom clipping! */
+          <div className="relative flex h-full min-h-0 w-full flex-col justify-between">
+            <div className="flex shrink-0 items-center justify-between pb-1">
               <div className="flex items-center gap-2">
                 <span
                   className={`${compact ? "text-[5px]" : "text-[9px]"} font-bold uppercase tracking-[0.26em]`}
@@ -912,8 +912,10 @@ function SpreadSurface({
               )}
             </div>
 
-            <div className="my-[2%] flex flex-1 items-center justify-center gap-[2.5%]">
+            <div className="my-1.5 flex min-h-0 flex-1 items-center justify-center gap-[3%] px-1">
               {photoEntries.slice(0, Math.min(5, count)).map((entry, idx) => {
+                const shownCount = Math.min(5, count);
+                const isHero = shownCount >= 3 && idx === Math.floor(shownCount / 2);
                 const tilt =
                   artStyle.frameMode === "polaroid"
                     ? idx % 2 === 0
@@ -931,37 +933,66 @@ function SpreadSurface({
                       : "bg-white p-1.5 pb-4"
                     : "";
                 const shapeCls =
-                  artStyle.frameMode === "brush_soft" && idx === 1
+                  artStyle.frameMode === "brush_soft" && isHero
                     ? "rounded-t-full"
                     : artStyle.frameMode === "diagonal_glow"
                     ? "rounded-sm"
                     : "rounded-[2px]";
+                const maxW =
+                  shownCount === 1
+                    ? "78%"
+                    : shownCount === 2
+                    ? "46%"
+                    : shownCount === 3
+                    ? "31%"
+                    : shownCount === 4
+                    ? "23%"
+                    : "18%";
 
                 return (
                   <div
                     key={`${entry.id}-${idx}`}
-                    className={`h-[88%] flex-1 shadow-[0_18px_38px_rgba(0,0,0,0.48)] ${extraPad} ${shapeCls}`}
+                    onClick={
+                      interactive && onSlotClick
+                        ? (e) => {
+                            e.stopPropagation();
+                            onSlotClick(spreadIndex, idx);
+                          }
+                        : undefined
+                    }
+                    className={`group relative flex min-w-0 shrink items-center justify-center overflow-hidden shadow-[0_20px_44px_rgba(0,0,0,0.55)] transition-transform duration-300 ${
+                      interactive ? "cursor-pointer hover:scale-[1.02]" : ""
+                    } ${extraPad} ${shapeCls}`}
                     style={{
+                      maxWidth: maxW,
+                      maxHeight: isHero ? "98%" : shownCount === 1 ? "96%" : "88%",
                       transform: `rotate(${tilt})`,
                       border:
                         artStyle.frameMode === "polaroid"
                           ? "none"
-                          : `3px solid ${borderColor}`,
-                      height:
-                        idx === Math.floor(Math.min(5, count) / 2)
-                          ? "96%"
-                          : "82%",
+                          : `${compact ? 2 : 3.5}px solid ${borderColor}`,
+                      backgroundColor: borderColor,
                     }}
                   >
-                    <FramedPhotoCell
-                      src={entry.src}
-                      alt={entry.asset?.file_name ?? `Photo ${idx + 1}`}
-                      spreadIndex={spreadIndex}
-                      slotIndex={idx}
-                      interactive={interactive}
-                      onSlotClick={onSlotClick}
-                      className={`h-full w-full ${shapeCls}`}
-                    />
+                    {entry.src ? (
+                      <img
+                        src={entry.src}
+                        alt={entry.asset?.file_name ?? `Photo ${idx + 1}`}
+                        draggable={false}
+                        className={`block h-auto max-h-full w-auto max-w-full object-contain ${shapeCls}`}
+                      />
+                    ) : (
+                      <div className="flex h-24 w-24 items-center justify-center text-[10px] text-slate-400">
+                        Empty
+                      </div>
+                    )}
+                    {interactive && (
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition-all group-hover:bg-black/45 group-hover:opacity-100">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-[10px] font-semibold text-slate-900 shadow">
+                          <ImagePlus className="h-3 w-3" /> Swap
+                        </span>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -969,7 +1000,7 @@ function SpreadSurface({
 
             {!compact && (
               <div
-                className="flex items-center justify-between text-[9px] font-semibold uppercase tracking-[0.22em] opacity-85"
+                className="flex shrink-0 items-center justify-between pt-1 text-[9px] font-semibold uppercase tracking-[0.22em] opacity-85"
                 style={{ color: inkColor }}
               >
                 <span>{artStyle.name}</span>

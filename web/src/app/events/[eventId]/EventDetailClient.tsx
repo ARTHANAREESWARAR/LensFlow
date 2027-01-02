@@ -32,6 +32,7 @@ import {
   MediaStatusBadge,
   PageLoader,
 } from "@/components/ui/primitives";
+import { CINEMA_EASE, ShimmerText, SpotlightCard } from "@/components/ui/MotionPrimitives";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { getRepositories } from "@/lib/repositories";
 import {
@@ -595,48 +596,103 @@ export function EventDetailClient() {
     <AppShell>
       <Link
         href="/events"
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900"
+        className="inline-flex items-center gap-1.5 rounded-full bg-slate-900/5 px-3 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-900/10 hover:text-slate-900"
       >
-        <ArrowLeft className="h-4 w-4" /> Back to events
+        <ArrowLeft className="h-3.5 w-3.5" /> Back to events
       </Link>
 
-      <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              {event.name}
-            </h1>
-            <EventStatusBadge status={event.status} />
-          </div>
-          <p className="mt-1 text-sm text-slate-500">
-            {event.event_type} · {formatDate(event.event_date)} · {event.venue} ·{" "}
-            {event.media_count} photos ({formatBytes(event.storage_bytes_used)})
-          </p>
-        </div>
+      {/* Cinema Dark-Obsidian Event Hero Banner */}
+      <motion.div
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.45, ease: CINEMA_EASE }}
+        className="relative mt-4 overflow-hidden rounded-3xl border border-slate-800/80 bg-gradient-to-br from-[#070b14] via-[#0f1629] to-[#13112b] p-6 text-white shadow-2xl shadow-slate-900/20 sm:p-7"
+      >
+        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-indigo-500/25 blur-[80px]" />
+        <div className="pointer-events-none absolute -bottom-20 left-1/4 h-48 w-48 rounded-full bg-amber-400/15 blur-[80px]" />
 
-        {can("events:update") && (
-          <select
-            value={event.status}
-            onChange={(e) => handleStatusChange(e.target.value as EventStatus)}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
-          >
-            {EVENT_STATUS_FLOW.map((s) => (
-              <option key={s} value={s}>
-                {EVENT_STATUS_LABELS[s]}
-              </option>
-            ))}
-          </select>
-        )}
-      </div>
+        <div className="relative z-10 flex flex-wrap items-start justify-between gap-5">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.06] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-amber-300">
+                <Sparkles className="h-3 w-3" /> Studio Event Workspace
+              </span>
+              {activeQr ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                  <span className="relative flex h-1.5 w-1.5">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  </span>
+                  QR Live
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[10px] font-semibold text-slate-400">
+                  No Active QR
+                </span>
+              )}
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+                <ShimmerText>{event.name}</ShimmerText>
+              </h1>
+              <EventStatusBadge status={event.status} />
+            </div>
+
+            <p className="mt-2 text-xs text-slate-300 sm:text-sm">
+              {event.event_type} · {formatDate(event.event_date)} · {event.venue}
+            </p>
+
+            {/* Quick Glowing Telemetry Pills */}
+            <div className="mt-4 flex flex-wrap gap-2">
+              <span className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-1.5 text-[11px] font-semibold text-slate-200 backdrop-blur-md">
+                {event.media_count} photos
+              </span>
+              <span className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-1.5 text-[11px] font-semibold text-slate-200 backdrop-blur-md">
+                {formatBytes(event.storage_bytes_used)} used
+              </span>
+              <span className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-1.5 text-[11px] font-semibold text-indigo-200 backdrop-blur-md">
+                {event.collections.length} collections
+              </span>
+              <span className="rounded-xl border border-emerald-400/20 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-semibold text-emerald-300 backdrop-blur-md">
+                Auto AI Enhance ON
+              </span>
+            </div>
+          </div>
+
+          {can("events:update") && (
+            <div className="shrink-0">
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Event Stage
+              </label>
+              <select
+                value={event.status}
+                onChange={(e) => handleStatusChange(e.target.value as EventStatus)}
+                className="rounded-xl border border-white/15 bg-slate-900/90 px-3.5 py-2.5 text-sm font-medium text-white shadow-inner backdrop-blur-md transition-colors hover:border-amber-400/50 focus:border-amber-400 focus:outline-none"
+              >
+                {EVENT_STATUS_FLOW.map((s) => (
+                  <option key={s} value={s} className="bg-slate-900 text-white">
+                    {EVENT_STATUS_LABELS[s]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      </motion.div>
 
       {error && (
-        <div className="mt-4 rounded-lg bg-rose-50 p-3 text-xs text-rose-700 ring-1 ring-rose-200">
+        <motion.div
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs font-medium text-rose-700"
+        >
           {error}
-        </div>
+        </motion.div>
       )}
 
-      {/* Animated Tabs with Smooth Shared Underline */}
-      <div className="mt-6 flex gap-1 overflow-x-auto border-b border-slate-200">
+      {/* Sleek Floating Pill Tab Navigation */}
+      <div className="mt-5 flex gap-1.5 overflow-x-auto rounded-2xl border border-slate-800/80 bg-[#0b101d] p-1.5 shadow-lg">
         {[
           { id: "media", label: `Media Library (${media.length})` },
           { id: "ai", label: "AI Intelligence" },
@@ -649,20 +705,20 @@ export function EventDetailClient() {
             <button
               key={t.id}
               onClick={() => setTab(t.id as typeof tab)}
-              className={`relative shrink-0 px-4 py-2.5 text-sm font-medium transition-colors ${
+              className={`relative shrink-0 rounded-xl px-4 py-2 text-xs font-semibold transition-colors sm:text-sm ${
                 active
-                  ? "text-indigo-700"
-                  : "text-slate-500 hover:text-slate-800"
+                  ? "text-white"
+                  : "text-slate-400 hover:bg-white/[0.06] hover:text-slate-100"
               }`}
             >
-              {t.label}
               {active && (
                 <motion.span
-                  layoutId="event-tab-underline"
+                  layoutId="event-tab-pill"
                   transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                  className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-indigo-600"
+                  className="absolute inset-0 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 shadow-lg shadow-indigo-500/35"
                 />
               )}
+              <span className="relative z-10">{t.label}</span>
             </button>
           );
         })}
@@ -670,12 +726,25 @@ export function EventDetailClient() {
 
       {/* MEDIA TAB */}
       {tab === "media" && (
-        <div className="mt-6 space-y-6">
+        <motion.div
+          key="tab-media"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35, ease: CINEMA_EASE }}
+          className="mt-6 space-y-6"
+        >
           {can("media:upload") && (
-            <Card className="p-6">
+            <SpotlightCard
+              spotlightColor="rgba(99, 102, 241, 0.16)"
+              tilt={false}
+              className="rounded-3xl border border-slate-800 bg-gradient-to-br from-[#0b101d] via-[#101628] to-[#0f1324] p-6 text-white shadow-xl"
+            >
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-sm font-semibold text-slate-900">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-300">
+                    <Sparkles className="h-3 w-3" /> Auto-Enhanced Upload Pipeline
+                  </span>
+                  <h2 className="mt-2 text-base font-bold text-white">
                     Upload original photos (
                     {getActiveStorageProvider() === "firestore_inline"
                       ? "free cloud storage · auto-compressed"
@@ -684,48 +753,55 @@ export function EventDetailClient() {
                       : "resumable, private Firebase Storage"}
                     )
                   </h2>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    JPG, PNG, WebP, HEIC, or TIFF · up to 50 MB each · stored under{" "}
-                    <code>studios/{activeStudio?.id}/events/{event.id}/</code>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    JPG, PNG, WebP, HEIC, or TIFF · up to 50 MB each · automatically enhanced &amp; indexed
                   </p>
                 </div>
                 <select
                   value={selectedCollectionId}
                   onChange={(e) => setSelectedCollectionId(e.target.value)}
-                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
+                  className="rounded-xl border border-white/15 bg-slate-900/90 px-3.5 py-2 text-xs font-medium text-white focus:border-indigo-400 focus:outline-none sm:text-sm"
                 >
                   {event.collections.map((c) => (
-                    <option key={c.id} value={c.id}>
+                    <option key={c.id} value={c.id} className="bg-slate-900 text-white">
                       Collection: {c.name}
                     </option>
                   ))}
                 </select>
               </div>
 
-              <label className="mt-3 flex items-center gap-2 text-xs text-slate-600">
+              <label className="mt-4 inline-flex cursor-pointer items-center gap-2.5 text-xs text-slate-300">
                 <input
                   type="checkbox"
                   checked={autoPublishToQr}
                   onChange={(e) => setAutoPublishToQr(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
+                  className="h-4 w-4 rounded border-slate-600 bg-slate-800 text-indigo-500"
                 />
                 <span>
                   Auto-publish uploaded photos immediately to the active Guest QR gallery
                 </span>
               </label>
 
-              <label className="mt-4 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-6 py-8 text-center transition-colors hover:border-indigo-400 hover:bg-indigo-50/40">
-                <UploadCloud className="h-8 w-8 text-indigo-500" />
-                <span className="mt-2 text-sm font-semibold text-slate-900">
-                  Click to choose photos to upload
+              <label className="group mt-4 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-indigo-400/35 bg-white/[0.03] px-6 py-10 text-center transition-all hover:border-amber-400/60 hover:bg-white/[0.06]">
+                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-500/30 transition-transform duration-300 group-hover:scale-110">
+                  <UploadCloud className="h-7 w-7" />
+                </div>
+                <span className="mt-3 text-sm font-bold text-white">
+                  Click or drop photos to upload &amp; auto-enhance
                 </span>
-                <span className="mt-1 text-xs text-slate-500">
+                <span className="mt-1 max-w-md text-xs text-slate-400">
                   {getActiveStorageProvider() === "firestore_inline"
-                    ? "Select multiple photos — auto-compressed & stored live in Cloud Firestore (switch to Firebase Storage/R2 anytime)"
+                    ? "Select multiple photos — auto-enhanced, compressed & stored live in Cloud Firestore"
                     : getActiveStorageProvider() === "local"
-                    ? "Select multiple files — saved locally in web/.local-storage (switch to Firebase/Cloud Storage anytime)"
+                    ? "Select multiple files — saved locally in web/.local-storage"
                     : "Select multiple files — uploads run directly to private Firebase Storage"}
                 </span>
+                <div className="mt-4 flex flex-wrap justify-center gap-2 text-[10px] font-semibold">
+                  <span className="rounded-full bg-white/10 px-2.5 py-1 text-slate-200">1. Upload</span>
+                  <span className="rounded-full bg-amber-500/20 px-2.5 py-1 text-amber-300">2. Auto AI Enhance</span>
+                  <span className="rounded-full bg-indigo-500/20 px-2.5 py-1 text-indigo-300">3. Face Index</span>
+                  <span className="rounded-full bg-emerald-500/20 px-2.5 py-1 text-emerald-300">4. Live on QR</span>
+                </div>
                 <input
                   type="file"
                   multiple
@@ -747,22 +823,22 @@ export function EventDetailClient() {
                         initial={{ opacity: 0, y: -8, scale: 0.99 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: 6 }}
-                        transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                        className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs shadow-sm"
+                        transition={{ duration: 0.25, ease: CINEMA_EASE }}
+                        className="rounded-xl border border-white/10 bg-black/35 px-3.5 py-2.5 text-xs backdrop-blur-md"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="truncate font-medium text-slate-800">
+                          <span className="truncate font-medium text-slate-100">
                             {u.fileName} ({formatBytes(u.size)})
                           </span>
                           <span
-                            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                               u.status === "error"
-                                ? "bg-rose-50 text-rose-700"
+                                ? "bg-rose-500/20 text-rose-300"
                                 : u.status === "done"
-                                ? "bg-emerald-50 text-emerald-700"
+                                ? "bg-emerald-500/20 text-emerald-300"
                                 : u.status === "enhancing"
-                                ? "bg-amber-50 text-amber-700"
-                                : "bg-indigo-50 text-indigo-700"
+                                ? "bg-amber-500/20 text-amber-300"
+                                : "bg-indigo-500/20 text-indigo-300"
                             }`}
                           >
                             {u.status === "enhancing" && (
@@ -778,7 +854,7 @@ export function EventDetailClient() {
                           </span>
                         </div>
                         {(u.status === "uploading" || u.status === "enhancing") && (
-                          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                             <motion.div
                               initial={false}
                               animate={{
@@ -787,47 +863,57 @@ export function EventDetailClient() {
                               transition={{ duration: 0.35, ease: "easeOut" }}
                               className={`h-full ${
                                 u.status === "enhancing"
-                                  ? "bg-gradient-to-r from-indigo-500 via-amber-400 to-emerald-500 animate-pulse"
-                                  : "bg-indigo-600"
+                                  ? "animate-pulse bg-gradient-to-r from-indigo-500 via-amber-400 to-emerald-400"
+                                  : "bg-indigo-500"
                               }`}
                             />
                           </div>
                         )}
                         {u.status === "done" && u.adjustments && u.adjustments.length > 0 && (
-                          <p className="mt-1.5 flex items-center gap-1 text-[10px] font-medium text-emerald-700">
+                          <p className="mt-1.5 flex items-center gap-1 text-[10px] font-medium text-emerald-300">
                             <Sparkles className="h-3 w-3 shrink-0" />
                             Auto AI: {u.adjustments.join(" · ")}
                           </p>
                         )}
-                        {u.error && <p className="mt-1 text-rose-600">{u.error}</p>}
+                        {u.error && <p className="mt-1 text-rose-300">{u.error}</p>}
                       </motion.div>
                     ))}
                   </AnimatePresence>
                 </div>
               )}
-            </Card>
+            </SpotlightCard>
           )}
 
           {media.length === 0 ? (
-            <Card className="p-10 text-center text-sm text-slate-500">
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white/70 p-12 text-center text-sm text-slate-500">
               No photos uploaded to this event yet.
-            </Card>
+            </div>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-              {media.map((item) => (
-                <Card key={item.id} className="overflow-hidden">
-                  <div className="aspect-[4/3] bg-slate-100">
+              {media.map((item, idx) => (
+                <motion.div
+                  key={item.id}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.3, delay: Math.min(idx * 0.03, 0.25), ease: CINEMA_EASE }}
+                  whileHover={{ y: -4 }}
+                  className="group overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm transition-shadow hover:shadow-xl"
+                >
+                  <div className="relative aspect-[4/3] overflow-hidden bg-slate-900">
                     {item.thumbnail_url ? (
                       <img
                         src={item.thumbnail_url}
                         alt={item.file_name}
-                        className="h-full w-full object-cover"
+                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                       />
                     ) : (
                       <div className="flex h-full items-center justify-center text-xs text-slate-400">
                         Private Asset
                       </div>
                     )}
+                    <span className="absolute right-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-md">
+                      {formatBytes(item.size_bytes)}
+                    </span>
                   </div>
                   <div className="p-3">
                     <p className="truncate text-xs font-semibold text-slate-900">
@@ -835,24 +921,21 @@ export function EventDetailClient() {
                     </p>
                     <div className="mt-2 flex items-center justify-between gap-2">
                       <MediaStatusBadge status={item.status} />
-                      <span className="text-[11px] text-slate-400">
-                        {formatBytes(item.size_bytes)}
-                      </span>
+                      {can("media:delete") && (
+                        <button
+                          onClick={() => handleDeleteMedia(item)}
+                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-rose-600 transition-colors hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3 w-3" /> Delete
+                        </button>
+                      )}
                     </div>
-                    {can("media:delete") && (
-                      <button
-                        onClick={() => handleDeleteMedia(item)}
-                        className="mt-2 inline-flex items-center gap-1 text-[11px] text-rose-600 hover:underline"
-                      >
-                        <Trash2 className="h-3 w-3" /> Delete
-                      </button>
-                    )}
                   </div>
-                </Card>
+                </motion.div>
               ))}
             </div>
           )}
-        </div>
+        </motion.div>
       )}
 
       {/* AI INTELLIGENCE TAB (Stage 3) */}
@@ -872,174 +955,222 @@ export function EventDetailClient() {
       {/* AI ALBUM DESIGNER TAB (Stage 4) */}
       {tab === "album" && <AlbumDesignerTab event={event} media={media} />}
 
-      {/* QR TAB */}
+      {/* QR TAB — Peak Dark-Obsidian Cinema Experience */}
       {tab === "qr" && (
-        <div className="mt-6 grid gap-6 lg:grid-cols-2">
-          <Card className="p-6">
-            <h2 className="text-base font-semibold text-slate-900">
-              Active Event QR Code
-            </h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Event-scoped, unguessable URL. Revoking invalidates guest access immediately.
-            </p>
+        <motion.div
+          key="tab-qr"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35, ease: CINEMA_EASE }}
+          className="mt-6 grid gap-6 lg:grid-cols-2"
+        >
+          <SpotlightCard
+            spotlightColor="rgba(99, 102, 241, 0.18)"
+            className="rounded-3xl border border-slate-800 bg-gradient-to-br from-[#070b14] via-[#0e1526] to-[#13112b] p-6 text-white shadow-2xl sm:p-7"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-white">
+                  Active Event QR Code
+                </h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  Event-scoped, unguessable URL. Revoking invalidates guest access immediately.
+                </p>
+              </div>
+              {activeQr && (
+                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                  <span className="relative flex h-2 w-2">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+                  </span>
+                  LIVE
+                </span>
+              )}
+            </div>
 
             {activeQr && qrDataUrl ? (
-              <div className="mt-5 flex flex-col items-center text-center">
-                <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-                  <img src={qrDataUrl} alt="Event QR Code" className="h-56 w-56" />
+              <div className="mt-6 flex flex-col items-center text-center">
+                {/* Animated glowing scanner frame around crisp white QR */}
+                <div className="relative rounded-3xl bg-white p-4 shadow-[0_0_50px_rgba(99,102,241,0.3)]">
+                  <span className="pointer-events-none absolute -left-1.5 -top-1.5 h-6 w-6 rounded-tl-xl border-l-4 border-t-4 border-amber-400" />
+                  <span className="pointer-events-none absolute -right-1.5 -top-1.5 h-6 w-6 rounded-tr-xl border-r-4 border-t-4 border-amber-400" />
+                  <span className="pointer-events-none absolute -bottom-1.5 -left-1.5 h-6 w-6 rounded-bl-xl border-b-4 border-l-4 border-amber-400" />
+                  <span className="pointer-events-none absolute -bottom-1.5 -right-1.5 h-6 w-6 rounded-br-xl border-b-4 border-r-4 border-amber-400" />
+                  <img src={qrDataUrl} alt="Event QR Code" className="h-56 w-56 rounded-xl" />
                 </div>
-                <p className="mt-3 max-w-full truncate rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-mono text-slate-700">
+
+                <p className="mt-5 max-w-full truncate rounded-xl border border-white/10 bg-black/40 px-3.5 py-2 font-mono text-xs text-indigo-200">
                   {guestUrl}
                 </p>
+
                 <div className="mt-4 flex flex-wrap justify-center gap-2">
-                  <Button size="sm" variant="secondary" onClick={copyGuestLink}>
-                    {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  <button
+                    onClick={copyGuestLink}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition-all hover:bg-white/20"
+                  >
+                    {copied ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5" />}
                     {copied ? "Copied!" : "Copy link"}
-                  </Button>
-                  <a href={qrDataUrl} download={`${event.name}-qr.png`}>
-                    <Button size="sm" variant="secondary">
-                      <Download className="h-3.5 w-3.5" /> Download PNG
-                    </Button>
+                  </button>
+                  <a
+                    href={qrDataUrl}
+                    download={`${event.name}-qr.png`}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition-all hover:bg-white/20"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Download PNG
                   </a>
-                  <Link href={`/g/${activeQr.token}`} target="_blank">
-                    <Button size="sm" variant="secondary">
-                      <ExternalLink className="h-3.5 w-3.5" /> Open guest page
-                    </Button>
+                  <Link
+                    href={`/g/${activeQr.token}`}
+                    target="_blank"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-500 px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-indigo-500/30 transition-all hover:from-indigo-400 hover:to-violet-400"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" /> Open guest page
                   </Link>
                 </div>
 
                 {can("qr:manage") && (
-                  <div className="mt-5 flex flex-wrap justify-center gap-2 border-t border-slate-100 pt-4 w-full">
-                    <Button
-                      size="sm"
-                      variant="secondary"
+                  <div className="mt-5 flex w-full flex-wrap justify-center gap-2.5 border-t border-white/10 pt-5">
+                    <button
                       onClick={() => handleGenerateQr(true)}
                       disabled={creatingQr}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-2 text-xs font-semibold text-slate-200 transition-all hover:bg-white/15 disabled:opacity-50"
                     >
                       <RefreshCw className="h-3.5 w-3.5" /> Regenerate
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="danger"
+                    </button>
+                    <button
                       onClick={handleRevokeQr}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600/90 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-rose-900/40 transition-all hover:bg-rose-500"
                     >
                       <Ban className="h-3.5 w-3.5" /> Revoke QR
-                    </Button>
+                    </button>
                   </div>
                 )}
               </div>
             ) : (
-              <div className="mt-6 rounded-xl border border-dashed border-slate-200 bg-slate-50 p-8 text-center">
-                <QrCode className="mx-auto h-10 w-10 text-slate-300" />
-                <p className="mt-2 text-sm font-semibold text-slate-900">
+              <div className="mt-6 rounded-2xl border border-dashed border-white/15 bg-white/[0.03] p-10 text-center">
+                <QrCode className="mx-auto h-12 w-12 text-slate-600" />
+                <p className="mt-3 text-sm font-bold text-white">
                   No active QR code
                 </p>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-slate-400">
                   Configure access policy on the right and generate your event QR.
                 </p>
               </div>
             )}
-          </Card>
+          </SpotlightCard>
 
-          <Card className="p-6">
-            <h2 className="text-base font-semibold text-slate-900">
+          <SpotlightCard
+            spotlightColor="rgba(251, 191, 36, 0.14)"
+            className="rounded-3xl border border-slate-800 bg-gradient-to-br from-[#070b14] via-[#0e1526] to-[#111827] p-6 text-white shadow-2xl sm:p-7"
+          >
+            <h2 className="text-lg font-bold text-white">
               QR Access Policy
             </h2>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-slate-400">
               Control privacy, expiry, consent options, and download rules before issuing a QR.
             </p>
 
-            <div className="mt-5 space-y-4">
+            <div className="mt-6 space-y-4">
               <div>
-                <Label htmlFor="qr-mode">Access mode</Label>
+                <label htmlFor="qr-mode" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300">
+                  Access mode
+                </label>
                 <select
                   id="qr-mode"
                   value={qrMode}
                   onChange={(e) => setQrMode(e.target.value as GuestAccessMode)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
+                  className="w-full rounded-xl border border-white/15 bg-slate-900/90 px-3.5 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
                 >
-                  <option value="open">Open QR with safeguards</option>
-                  <option value="password">Password-protected QR</option>
-                  <option value="otp">OTP Verification (coming in Stage 3)</option>
+                  <option value="open" className="bg-slate-900">Open QR with safeguards</option>
+                  <option value="password" className="bg-slate-900">Password-protected QR</option>
+                  <option value="otp" className="bg-slate-900">OTP Verification (coming soon)</option>
                 </select>
               </div>
 
               {qrMode === "password" && (
                 <div>
-                  <Label htmlFor="qr-pass">Guest access password</Label>
-                  <Input
+                  <label htmlFor="qr-pass" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300">
+                    Guest access password
+                  </label>
+                  <input
                     id="qr-pass"
                     type="password"
                     value={qrPassword}
                     onChange={(e) => setQrPassword(e.target.value)}
                     placeholder="Stored as salted SHA-256 hash"
+                    className="w-full rounded-xl border border-white/15 bg-slate-900/90 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none"
                   />
                 </div>
               )}
 
               <div>
-                <Label htmlFor="qr-exp">Expiry (days, 0 = never)</Label>
-                <Input
+                <label htmlFor="qr-exp" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300">
+                  Expiry (days, 0 = never)
+                </label>
+                <input
                   id="qr-exp"
                   type="number"
                   min={0}
                   max={365}
                   value={qrExpiryDays}
                   onChange={(e) => setQrExpiryDays(Number(e.target.value))}
+                  className="w-full rounded-xl border border-white/15 bg-slate-900/90 px-3.5 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
                 />
               </div>
 
-              <div className="space-y-2.5 text-sm text-slate-700">
-                <label className="flex items-center gap-2.5">
+              <div className="space-y-2.5 pt-1 text-sm text-slate-200">
+                <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 transition-colors hover:bg-white/[0.08]">
                   <input
                     type="checkbox"
                     checked={allowSelfie}
                     onChange={(e) => setAllowSelfie(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                    className="h-4 w-4 rounded border-slate-500 bg-slate-800 text-indigo-500"
                   />
-                  Offer consent-gated selfie matching
+                  <span>Offer consent-gated selfie matching</span>
                 </label>
-                <label className="flex items-center gap-2.5">
+                <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 transition-colors hover:bg-white/[0.08]">
                   <input
                     type="checkbox"
                     checked={allowManual}
                     onChange={(e) => setAllowManual(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                    className="h-4 w-4 rounded border-slate-500 bg-slate-800 text-indigo-500"
                   />
-                  Allow non-biometric manual collection browsing
+                  <span>Allow non-biometric manual collection browsing</span>
                 </label>
-                <label className="flex items-center gap-2.5">
+                <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 transition-colors hover:bg-white/[0.08]">
                   <input
                     type="checkbox"
                     checked={allowDownloads}
                     onChange={(e) => setAllowDownloads(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                    className="h-4 w-4 rounded border-slate-500 bg-slate-800 text-indigo-500"
                   />
-                  Allow guest photo downloads
+                  <span>Allow guest photo downloads (after selfie match)</span>
                 </label>
               </div>
 
               {qrNotice && (
-                <div className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-700 ring-1 ring-emerald-200">
+                <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/15 p-3 text-xs font-medium text-emerald-300">
                   {qrNotice}
                 </div>
               )}
 
               {can("qr:manage") && (
-                <div className="space-y-2">
+                <div className="space-y-2.5 pt-2">
                   {activeQr && (
-                    <Button
-                      className="w-full"
+                    <button
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 via-violet-500 to-fuchsia-500 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-indigo-500/30 transition-all hover:scale-[1.01] hover:shadow-indigo-500/50 disabled:opacity-50"
                       onClick={handleSavePolicy}
                       disabled={savingPolicy || creatingQr}
                     >
                       <Check className="h-4 w-4" />
                       {savingPolicy ? "Saving settings..." : "Save Policy (keeps same QR link)"}
-                    </Button>
+                    </button>
                   )}
-                  <Button
-                    variant={activeQr ? "secondary" : "primary"}
-                    className="w-full"
+                  <button
+                    className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition-all disabled:opacity-50 ${
+                      activeQr
+                        ? "border border-white/15 bg-white/[0.06] text-slate-100 hover:bg-white/15"
+                        : "bg-gradient-to-r from-indigo-500 via-violet-500 to-amber-400 text-white shadow-lg shadow-indigo-500/30"
+                    }`}
                     onClick={() => handleGenerateQr(Boolean(activeQr))}
                     disabled={creatingQr || savingPolicy}
                   >
@@ -1049,68 +1180,80 @@ export function EventDetailClient() {
                       : activeQr
                       ? "Generate New QR URL (revokes current)"
                       : "Generate Event QR"}
-                  </Button>
+                  </button>
                   {activeQr && (
-                    <p className="text-center text-[11px] text-slate-500">
-                      Use <strong>Save Policy</strong> to enable/disable downloads without changing the QR link.
+                    <p className="text-center text-[11px] text-slate-400">
+                      Use <strong className="text-slate-200">Save Policy</strong> to enable/disable downloads without changing the QR link.
                     </p>
                   )}
                 </div>
               )}
             </div>
-          </Card>
-        </div>
+          </SpotlightCard>
+        </motion.div>
       )}
 
       {/* DETAILS TAB */}
       {tab === "details" && (
-        <div className="mt-6 grid gap-6 md:grid-cols-2">
-          <Card className="p-6">
-            <h2 className="text-sm font-semibold text-slate-900">
+        <motion.div
+          key="tab-details"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35, ease: CINEMA_EASE }}
+          className="mt-6 grid gap-6 md:grid-cols-2"
+        >
+          <SpotlightCard
+            spotlightColor="rgba(99, 102, 241, 0.14)"
+            className="rounded-3xl border border-slate-800 bg-gradient-to-br from-[#070b14] via-[#0e1526] to-[#111827] p-6 text-white shadow-xl"
+          >
+            <h2 className="text-base font-bold text-white">
               Photo Collections
             </h2>
-            <div className="mt-4 space-y-2">
+            <div className="mt-4 space-y-2.5">
               {event.collections.map((c) => (
                 <div
                   key={c.id}
-                  className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50 px-3.5 py-2.5 text-sm"
+                  className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm transition-colors hover:bg-white/[0.08]"
                 >
-                  <span className="font-medium text-slate-800">{c.name}</span>
-                  <span className="text-xs text-slate-500">
+                  <span className="font-semibold text-white">{c.name}</span>
+                  <span className="rounded-full bg-indigo-500/20 px-2.5 py-0.5 text-xs font-semibold text-indigo-300">
                     {media.filter((m) => m.collection_id === c.id).length} photos
                   </span>
                 </div>
               ))}
             </div>
-          </Card>
+          </SpotlightCard>
 
-          <Card className="p-6">
-            <h2 className="text-sm font-semibold text-slate-900">
+          <SpotlightCard
+            spotlightColor="rgba(251, 191, 36, 0.14)"
+            className="rounded-3xl border border-slate-800 bg-gradient-to-br from-[#070b14] via-[#0e1526] to-[#111827] p-6 text-white shadow-xl"
+          >
+            <h2 className="text-base font-bold text-white">
               Assigned Team &amp; Client
             </h2>
-            <div className="mt-4 space-y-2">
+            <div className="mt-4 space-y-2.5">
               {event.assigned_members.map((m) => (
                 <div
                   key={m.user_id}
-                  className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50 px-3.5 py-2.5 text-sm"
+                  className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm"
                 >
                   <div>
-                    <p className="font-medium text-slate-900">{m.user_name}</p>
-                    <p className="text-xs text-slate-500">{m.user_email}</p>
+                    <p className="font-semibold text-white">{m.user_name}</p>
+                    <p className="text-xs text-slate-400">{m.user_email}</p>
                   </div>
-                  <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700">
+                  <span className="rounded-full border border-indigo-400/25 bg-indigo-500/15 px-2.5 py-0.5 text-xs font-semibold text-indigo-300">
                     {ROLE_LABELS[m.role]}
                   </span>
                 </div>
               ))}
             </div>
-            <div className="mt-5 border-t border-slate-100 pt-4 text-xs text-slate-600 space-y-1">
-              <p><strong>Client:</strong> {event.client_name}</p>
-              {event.client_email && <p><strong>Email:</strong> {event.client_email}</p>}
-              {event.client_phone && <p><strong>Phone:</strong> {event.client_phone}</p>}
+            <div className="mt-5 space-y-1.5 border-t border-white/10 pt-4 text-xs text-slate-300">
+              <p><strong className="text-white">Client:</strong> {event.client_name}</p>
+              {event.client_email && <p><strong className="text-white">Email:</strong> {event.client_email}</p>}
+              {event.client_phone && <p><strong className="text-white">Phone:</strong> {event.client_phone}</p>}
             </div>
-          </Card>
-        </div>
+          </SpotlightCard>
+        </motion.div>
       )}
     </AppShell>
   );

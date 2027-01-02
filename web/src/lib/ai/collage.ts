@@ -1,7 +1,10 @@
 /**
- * P2 AI Memory Utilities (Feature #6 Background Enhancement + Feature #10 Photo Collage)
- * ------------------------------------------------------------------------------------
+ * Editorial Scrapbook Collage Studio & Rich AI Event Quote Engine
+ * ----------------------------------------------------------------
  * Pure client-side HTML5 Canvas generators — $0 free tier, instant, high quality.
+ * Renders physical-feel scrapbook collages (kraft paper, torn edges, tilted Polaroids,
+ * gingham washi tape, bunting flags, botanical sprigs, stars, paperclips & taped quote cards)
+ * inspired by modern editorial print designs.
  */
 
 import {
@@ -69,7 +72,6 @@ export async function applyBackgroundEnhanceMode(
   ctx.drawImage(img, 0, 0, w, h);
   ctx.filter = "none";
 
-  // Subtle background lighting & vignette treatment so subject pops forward
   if (mode === "soft_bokeh") {
     const vig = ctx.createRadialGradient(
       w * 0.5,
@@ -107,49 +109,511 @@ export async function applyBackgroundEnhanceMode(
   return canvas.toDataURL("image/jpeg", 0.88);
 }
 
-export type CollageLayoutId = "grid_2x2" | "strip_3" | "hero_3" | "story_6";
-export type CollageThemeId = "obsidian" | "ivory" | "gold";
+/* -------------------------------------------------------------------------- */
+/* Rich Full-Sentence AI Event Quote Engine (Not limited to 2–3 words!)       */
+/* -------------------------------------------------------------------------- */
+
+const RICH_QUOTES: Record<string, string[]> = {
+  birthday: [
+    "Growing older is a gift written in laughter. Every candle lit today celebrates the joy you bring to everyone around you.",
+    "Count your life by smiles, not tears, and your years by unforgettable memories. Here is to another radiant chapter ahead.",
+    "May this new year bring wild laughter, quiet mornings, fearless dreams, and people who remind you how deeply you are loved.",
+  ],
+  wedding: [
+    "Two souls stepped into the same light and promised to turn ordinary days into a lifetime of warmth, laughter, and home.",
+    "In a room full of music and familiar faces, you found the one quiet promise that makes forever feel effortless.",
+    "Here is to the vows whispered today, the hands held tightly through every season, and the love story still unfolding.",
+  ],
+  engagement: [
+    "One honest yes turned a thousand shared smiles into the beginning of forever. May every tomorrow shine brighter than tonight.",
+    "Long before the wedding lights glow, this chapter holds the magic of knowing you have truly found your person.",
+    "Two hearts, one promise, and a lifetime of adventures waiting just beyond this joyful celebration.",
+  ],
+  baby_shower: [
+    "A tiny pair of footsteps is already rewriting every dream in this room. Welcome to the sweetest adventure of your lives.",
+    "Ten little fingers, ten tiny toes, and more love waiting here than a whole sky could ever hold.",
+    "Every soft wish whispered today surrounds this little miracle with warmth, wonder, and a lifetime of laughter.",
+  ],
+  anniversary: [
+    "Years may pass quickly, yet the way you look at each other still tells the most beautiful story in the room.",
+    "True love is not just the big milestones, it is every quiet kindness and shared laugh that brought you here.",
+    "Another year stronger, warmer, and more grateful for every chapter written side by side.",
+  ],
+  graduation: [
+    "Every late night, quiet doubt, and small victory led straight to this moment. The horizon is yours to shape.",
+    "Behind you stand the memories that built you; ahead lies every dream bold enough to carry your name.",
+    "Celebrate how far you have come today — the world is waiting for the light you are ready to bring.",
+  ],
+  sports: [
+    "Under bright lights and roaring cheers, it was never just about the scoreboard — it was brotherhood, grit, and moments we will never forget.",
+    "Every run chased, every laugh shared on the field, and every proud grin off it turned one match into a timeless memory.",
+    "Champions are remembered for trophies, but true teams are remembered for the joy they carry long after the final over.",
+  ],
+  special: [
+    "Some gatherings fade when the lights dim, yet the warmth of these smiles stays woven into our favorite memories forever.",
+    "Good company, honest laughter, and a moment worth pausing time for — these are the days we will always look back on.",
+    "Every frame here holds a quiet piece of joy: the people who made an ordinary evening feel truly unforgettable.",
+  ],
+};
+
+function detectEventQuoteKey(eventName: string, eventType?: string): string {
+  const hay = `${eventName} ${eventType ?? ""}`.toLowerCase();
+  if (/cricket|match|sport|tournament|football|trophy|cup|team|game|stadium/.test(hay)) {
+    return "sports";
+  }
+  if (/baby|shower|cradle|naming|maternity|newborn/.test(hay)) return "baby_shower";
+  if (/birth|bday|cake/.test(hay)) return "birthday";
+  if (/engage|ring|roka|sagai/.test(hay)) return "engagement";
+  if (/annivers|jubilee/.test(hay)) return "anniversary";
+  if (/grad|convoc|farewell|alumni/.test(hay)) return "graduation";
+  if (/wed|haldi|mehendi|sangeet|reception|marriage|nikah|shaadi|bride|groom/.test(hay)) {
+    return "wedding";
+  }
+  return "special";
+}
+
+/** Creates a heartfelt, poetic full-sentence AI quote tailored to the event. */
+export function generateRichCollageQuote(
+  eventName: string,
+  eventType?: string,
+  seed = 0
+): string {
+  const key = detectEventQuoteKey(eventName, eventType);
+  const pool = RICH_QUOTES[key] ?? RICH_QUOTES.special;
+  return pool[Math.abs(seed) % pool.length];
+}
+
+/* -------------------------------------------------------------------------- */
+/* Scrapbook Collage Templates & Palettes                                     */
+/* -------------------------------------------------------------------------- */
+
+export type CollageLayoutId =
+  | "scrapbook_kraft"
+  | "torn_paper"
+  | "polaroid_tape"
+  | "story_mosaic"
+  | "grid_2x2"
+  | "strip_3"
+  | "hero_3"
+  | "story_6";
+
+export type CollageThemeId = "kraft" | "ivory" | "obsidian" | "gold";
 
 export const COLLAGE_LAYOUTS: { id: CollageLayoutId; label: string; slots: number }[] = [
-  { id: "grid_2x2", label: "2×2 Classic", slots: 4 },
-  { id: "strip_3", label: "3-Strip", slots: 3 },
-  { id: "hero_3", label: "Hero + 2", slots: 3 },
-  { id: "story_6", label: "3×2 Story", slots: 6 },
+  { id: "scrapbook_kraft", label: "Scrapbook", slots: 5 },
+  { id: "torn_paper", label: "Torn Paper", slots: 4 },
+  { id: "polaroid_tape", label: "Polaroid Tape", slots: 3 },
+  { id: "story_mosaic", label: "Royal Story", slots: 5 },
 ];
 
 export const COLLAGE_THEMES: {
   id: CollageThemeId;
   label: string;
   bg: string;
+  bgDeep: string;
+  paper: string;
   frame: string;
   text: string;
   accent: string;
+  tape: string;
 }[] = [
   {
-    id: "obsidian",
-    label: "Obsidian",
-    bg: "#0A0C12",
-    frame: "#1F2430",
-    text: "#FFFFFF",
-    accent: "#F59E0B",
+    id: "kraft",
+    label: "Warm Kraft",
+    bg: "#DEC6A6",
+    bgDeep: "#BA9872",
+    paper: "#EFE6D8",
+    frame: "#FFFDF9",
+    text: "#2A2018",
+    accent: "#B87A3C",
+    tape: "#D97C73",
   },
   {
     id: "ivory",
-    label: "Ivory",
-    bg: "#FAF6F0",
+    label: "Ivory Cream",
+    bg: "#F5F0E8",
+    bgDeep: "#E2D5C2",
+    paper: "#CBB69B",
     frame: "#FFFFFF",
-    text: "#2C221E",
-    accent: "#B8893D",
+    text: "#2D241E",
+    accent: "#9E7652",
+    tape: "#E68D84",
+  },
+  {
+    id: "obsidian",
+    label: "Midnight",
+    bg: "#12151F",
+    bgDeep: "#0A0C12",
+    paper: "#1F2433",
+    frame: "#FBF8F3",
+    text: "#F9F5EE",
+    accent: "#F5B84B",
+    tape: "#D4AF6A",
   },
   {
     id: "gold",
     label: "Royal Gold",
-    bg: "#16110B",
-    frame: "#D4AF6A",
-    text: "#FFF8EB",
-    accent: "#D4AF6A",
+    bg: "#261E16",
+    bgDeep: "#17110C",
+    paper: "#382B1E",
+    frame: "#FFF9F0",
+    text: "#FFF3D9",
+    accent: "#E2B86B",
+    tape: "#C99648",
   },
 ];
+
+/* -------------------------------------------------------------------------- */
+/* Seeded random & procedural paper / scrapbook craft drawing helpers         */
+/* -------------------------------------------------------------------------- */
+
+function makeRng(seed: number) {
+  let s = seed % 2147483647;
+  if (s <= 0) s += 2147483646;
+  return () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+}
+
+function drawPaperTexture(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  base: string,
+  darkMode: boolean
+) {
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle organic paper grain specks
+  const rng = makeRng(42);
+  ctx.save();
+  for (let i = 0; i < 4800; i++) {
+    const x = rng() * w;
+    const y = rng() * h;
+    const r = 0.6 + rng() * 1.4;
+    ctx.fillStyle =
+      rng() > 0.5
+        ? darkMode
+          ? "rgba(255,255,255,0.025)"
+          : "rgba(90,62,36,0.04)"
+        : darkMode
+        ? "rgba(0,0,0,0.08)"
+        : "rgba(255,255,255,0.06)";
+    ctx.fillRect(x, y, r, r);
+  }
+  // Soft warm vignette
+  const vig = ctx.createRadialGradient(w * 0.5, h * 0.45, w * 0.25, w * 0.5, h * 0.5, h * 0.7);
+  vig.addColorStop(0, "rgba(255,255,255,0.04)");
+  vig.addColorStop(1, darkMode ? "rgba(0,0,0,0.35)" : "rgba(110,78,46,0.16)");
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+}
+
+function drawFaintCalligraphyBackdrop(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  color: string
+) {
+  ctx.save();
+  ctx.globalAlpha = 0.08;
+  ctx.fillStyle = color;
+  ctx.font = "italic 34px Georgia, serif";
+  ctx.translate(w / 2, h / 2);
+  ctx.rotate(-0.18);
+  const lines = [
+    "memories forever  ·  joy & laughter  ·  timeless moments  ·  stories told",
+    "always cherished  ·  golden hours  ·  hearts together  ·  keep smiling",
+    "celebrate today  ·  captured in light  ·  forever young  ·  true magic",
+  ];
+  for (let y = -h; y < h; y += 64) {
+    ctx.fillText(lines[Math.abs(Math.floor(y / 64)) % lines.length], -w, y);
+  }
+  ctx.restore();
+}
+
+function buildTornEdgePath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  jag = 8,
+  seed = 1
+) {
+  const rng = makeRng(seed);
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  const step = 18;
+  for (let px = x; px < x + w; px += step) {
+    ctx.lineTo(px, y + (rng() - 0.5) * jag);
+  }
+  for (let py = y; py < y + h; py += step) {
+    ctx.lineTo(x + w + (rng() - 0.5) * jag, py);
+  }
+  for (let px = x + w; px > x; px -= step) {
+    ctx.lineTo(px, y + h + (rng() - 0.5) * jag);
+  }
+  for (let py = y + h; py > y; py -= step) {
+    ctx.lineTo(x + (rng() - 0.5) * jag, py);
+  }
+  ctx.closePath();
+}
+
+function drawTornBottomLayer(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  startY: number,
+  color: string,
+  seed = 9
+) {
+  const rng = makeRng(seed);
+  ctx.save();
+  // Crisp white torn edge highlight
+  ctx.beginPath();
+  ctx.moveTo(0, h);
+  ctx.lineTo(0, startY - 8);
+  for (let x = 0; x <= w; x += 22) {
+    ctx.lineTo(x, startY - 8 + Math.sin(x * 0.015) * 14 + (rng() - 0.5) * 14);
+  }
+  ctx.lineTo(w, h);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(255,252,245,0.55)";
+  ctx.fill();
+
+  const rng2 = makeRng(seed);
+  ctx.beginPath();
+  ctx.moveTo(0, h);
+  ctx.lineTo(0, startY);
+  for (let x = 0; x <= w; x += 22) {
+    ctx.lineTo(x, startY + Math.sin(x * 0.015) * 14 + (rng2() - 0.5) * 14);
+  }
+  ctx.lineTo(w, h);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawTornCornerScrap(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  color: string
+) {
+  const rng = makeRng(17);
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(w - 280, 0);
+  for (let i = 0; i <= 14; i++) {
+    const t = i / 14;
+    ctx.lineTo(
+      w - 280 + t * 280 + (rng() - 0.5) * 20,
+      t * 320 + (rng() - 0.5) * 22
+    );
+  }
+  ctx.lineTo(w, 0);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawWashiTape(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  tw: number,
+  th: number,
+  angle: number,
+  color: string,
+  gingham = false
+) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  ctx.globalAlpha = 0.86;
+  ctx.shadowColor = "rgba(0,0,0,0.14)";
+  ctx.shadowBlur = 6;
+  ctx.shadowOffsetY = 2;
+
+  ctx.fillStyle = color;
+  ctx.fillRect(-tw / 2, -th / 2, tw, th);
+
+  if (gingham) {
+    ctx.shadowColor = "transparent";
+    ctx.fillStyle = "rgba(255,255,255,0.45)";
+    for (let x = -tw / 2; x < tw / 2; x += 14) {
+      ctx.fillRect(x, -th / 2, 7, th);
+    }
+    ctx.fillStyle = "rgba(255,255,255,0.35)";
+    for (let y = -th / 2; y < th / 2; y += 14) {
+      ctx.fillRect(-tw / 2, y, tw, 7);
+    }
+  }
+  ctx.restore();
+}
+
+function drawStarDoodle(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  color: string,
+  rot = 0
+) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rot);
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = (i * Math.PI) / 5 - Math.PI / 2;
+    const rad = i % 2 === 0 ? r : r * 0.44;
+    if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+  }
+  ctx.closePath();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.6;
+  ctx.lineJoin = "round";
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawBunting(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  colors: string[],
+  count = 6,
+  wireOnly = false
+) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  const mx = (x1 + x2) / 2;
+  const my = (y1 + y2) / 2 + 48;
+  ctx.quadraticCurveTo(mx, my, x2, y2);
+  ctx.strokeStyle = wireOnly ? "#2B2118" : "#4A3728";
+  ctx.lineWidth = 2.8;
+  ctx.stroke();
+
+  for (let i = 0; i < count; i++) {
+    const t = (i + 0.5) / count;
+    const t1 = t - 0.055;
+    const t2 = t + 0.055;
+    const pt = (tt: number) => ({
+      x: (1 - tt) * (1 - tt) * x1 + 2 * (1 - tt) * tt * mx + tt * tt * x2,
+      y: (1 - tt) * (1 - tt) * y1 + 2 * (1 - tt) * tt * my + tt * tt * y2,
+    });
+    const p1 = pt(t1);
+    const p2 = pt(t2);
+    const pm = pt(t);
+
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    ctx.lineTo(p2.x, p2.y);
+    ctx.lineTo(pm.x + 2, pm.y + 52);
+    ctx.closePath();
+    if (wireOnly) {
+      ctx.fillStyle = "rgba(255,252,244,0.22)";
+      ctx.fill();
+      ctx.strokeStyle = "#2B2118";
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = colors[i % colors.length];
+      ctx.shadowColor = "rgba(0,0,0,0.16)";
+      ctx.shadowBlur = 6;
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+    }
+  }
+  ctx.restore();
+}
+
+function drawPaperclip(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, color: string) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 4;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.roundRect(-14, -40, 28, 78, 14);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.roundRect(-8, -28, 16, 52, 8);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawHeartSticker(ctx: CanvasRenderingContext2D, cx: number, cy: number, s: number, color: string) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(-0.14);
+  ctx.fillStyle = color;
+  ctx.shadowColor = "rgba(0,0,0,0.18)";
+  ctx.shadowBlur = 10;
+  ctx.beginPath();
+  ctx.moveTo(0, s * 0.35);
+  ctx.bezierCurveTo(-s * 1.1, -s * 0.35, -s * 0.55, -s * 1.25, 0, -s * 0.45);
+  ctx.bezierCurveTo(s * 0.55, -s * 1.25, s * 1.1, -s * 0.35, 0, s * 0.35);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawBotanicalSprig(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  angle: number,
+  len: number,
+  color: string
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(len * 0.45, -18, len, -8);
+  ctx.stroke();
+
+  const leaves = 7;
+  for (let i = 1; i <= leaves; i++) {
+    const t = i / (leaves + 0.5);
+    const lx = len * t;
+    const ly = -Math.sin(t * Math.PI) * 12;
+    const size = 28 * (1 - Math.abs(t - 0.5) * 0.65);
+
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(-0.85);
+    ctx.globalAlpha = 0.72;
+    ctx.beginPath();
+    ctx.ellipse(size * 0.45, 0, size * 0.65, size * 0.28, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(0.85);
+    ctx.globalAlpha = 0.65;
+    ctx.beginPath();
+    ctx.ellipse(size * 0.45, 0, size * 0.62, size * 0.26, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
 
 function drawSmartCoverImage(
   ctx: CanvasRenderingContext2D,
@@ -167,12 +631,11 @@ function drawSmartCoverImage(
   const mismatch = Math.max(natRatio / boxRatio, boxRatio / natRatio);
 
   if (mismatch > 2.05) {
-    // Extreme tall/wide photo: soft blurred echo backdrop + uncropped fit so ZERO face/body is ever lost!
     ctx.save();
     ctx.beginPath();
     ctx.rect(x, y, w, h);
     ctx.clip();
-    ctx.filter = "blur(18px) brightness(0.7)";
+    ctx.filter = "blur(18px) brightness(0.75)";
     const bgScale = Math.max(w / natW, h / natH) * 1.1;
     const bw = natW * bgScale;
     const bh = natH * bgScale;
@@ -191,82 +654,174 @@ function drawSmartCoverImage(
   ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
 
-/** Generates a crisp downloadable PNG collage directly in the browser. */
+function drawFramedPrint(
+  ctx: CanvasRenderingContext2D,
+  entry: { img: HTMLImageElement; focus: SmartFocusPoint } | undefined,
+  opts: {
+    cx: number;
+    cy: number;
+    w: number;
+    h: number;
+    rot?: number;
+    frameColor?: string;
+    border?: number;
+    polaroidBottom?: number;
+    torn?: boolean;
+    seed?: number;
+  }
+) {
+  const {
+    cx,
+    cy,
+    w,
+    h,
+    rot = 0,
+    frameColor = "#FFFDF9",
+    border = 14,
+    polaroidBottom = 0,
+    torn = false,
+    seed = 11,
+  } = opts;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rot);
+
+  const fx = -w / 2 - border;
+  const fy = -h / 2 - border;
+  const fw = w + border * 2;
+  const fh = h + border * 2 + polaroidBottom;
+
+  ctx.shadowColor = "rgba(30,20,12,0.28)";
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 12;
+
+  ctx.fillStyle = frameColor;
+  if (torn) {
+    buildTornEdgePath(ctx, fx, fy, fw, fh, 12, seed);
+    ctx.fill();
+  } else {
+    ctx.fillRect(fx, fy, fw, fh);
+  }
+
+  ctx.shadowColor = "transparent";
+  if (entry) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-w / 2, -h / 2, w, h);
+    ctx.clip();
+    drawSmartCoverImage(ctx, entry.img, -w / 2, -h / 2, w, h, entry.focus);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = "#E5DDD0";
+    ctx.fillRect(-w / 2, -h / 2, w, h);
+  }
+  ctx.restore();
+}
+
+function drawWrappedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxW: number,
+  lineH: number,
+  align: CanvasTextAlign = "center"
+) {
+  ctx.textAlign = align;
+  const words = text.split(/\s+/);
+  let line = "";
+  const lines: string[] = [];
+  for (const word of words) {
+    const test = line ? `${line} ${word}` : word;
+    if (ctx.measureText(test).width > maxW && line) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = test;
+    }
+  }
+  if (line) lines.push(line);
+
+  lines.slice(0, 5).forEach((ln, i) => {
+    ctx.fillText(ln, x, y + i * lineH);
+  });
+}
+
+function drawQuoteNoteCard(
+  ctx: CanvasRenderingContext2D,
+  quote: string,
+  opts: {
+    cx: number;
+    cy: number;
+    w: number;
+    h: number;
+    rot: number;
+    bg: string;
+    textColor: string;
+    tapeColor: string;
+    torn?: boolean;
+    gingham?: boolean;
+  }
+) {
+  const { cx, cy, w, h, rot, bg, textColor, tapeColor, torn = true, gingham = false } = opts;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rot);
+
+  ctx.shadowColor = "rgba(35,24,14,0.2)";
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 8;
+  ctx.fillStyle = bg;
+  if (torn) {
+    buildTornEdgePath(ctx, -w / 2, -h / 2, w, h, 9, 29);
+    ctx.fill();
+  } else {
+    ctx.fillRect(-w / 2, -h / 2, w, h);
+  }
+  ctx.shadowColor = "transparent";
+
+  ctx.fillStyle = textColor;
+  ctx.font = "italic 24px Georgia, 'Times New Roman', serif";
+  drawWrappedText(ctx, `“${quote}”`, 0, -h / 2 + 54, w - 58, 34, "center");
+  ctx.restore();
+
+  // Tape strip pinning the note card
+  drawWashiTape(ctx, cx, cy - h / 2 + 4, 130, 32, rot + 0.04, tapeColor, gingham);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Main Editorial Scrapbook Collage Renderer                                  */
+/* -------------------------------------------------------------------------- */
+
 export async function renderCollageDataUrl(params: {
   imageUrls: string[];
   layout: CollageLayoutId;
   theme: CollageThemeId;
   title: string;
   quote: string;
+  eventType?: string;
+  eventDateLabel?: string;
 }): Promise<string> {
-  const { imageUrls, layout, theme, title, quote } = params;
+  const { imageUrls, layout, theme, title, quote, eventType, eventDateLabel } = params;
   const palette = COLLAGE_THEMES.find((t) => t.id === theme) ?? COLLAGE_THEMES[0];
+  const isDark = theme === "obsidian" || theme === "gold";
 
-  const width = 1600;
-  const height = 1120;
-  const pad = 56;
-  const gap = 22;
-  const footerH = 110;
+  const richQuote =
+    quote && quote.split(/\s+/).length >= 6
+      ? quote
+      : generateRichCollageQuote(title, eventType, title.length);
+
+  // Portrait editorial poster canvas (matching all 3 reference scrapbook collages!)
+  const W = 1080;
+  const H = 1480;
 
   const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = W;
+  canvas.height = H;
   const ctx = canvas.getContext("2d");
   if (!ctx) return "";
-
-  ctx.fillStyle = palette.bg;
-  ctx.fillRect(0, 0, width, height);
-
-  // Subtle accent border
-  ctx.strokeStyle = palette.accent;
-  ctx.lineWidth = 3;
-  ctx.strokeRect(24, 24, width - 48, height - 48);
-
-  const areaX = pad;
-  const areaY = pad;
-  const areaW = width - pad * 2;
-  const areaH = height - pad * 2 - footerH;
-
-  let rects: { x: number; y: number; w: number; h: number }[] = [];
-  if (layout === "grid_2x2") {
-    const cw = (areaW - gap) / 2;
-    const ch = (areaH - gap) / 2;
-    rects = [
-      { x: areaX, y: areaY, w: cw, h: ch },
-      { x: areaX + cw + gap, y: areaY, w: cw, h: ch },
-      { x: areaX, y: areaY + ch + gap, w: cw, h: ch },
-      { x: areaX + cw + gap, y: areaY + ch + gap, w: cw, h: ch },
-    ];
-  } else if (layout === "strip_3") {
-    const cw = (areaW - gap * 2) / 3;
-    rects = [
-      { x: areaX, y: areaY, w: cw, h: areaH },
-      { x: areaX + cw + gap, y: areaY, w: cw, h: areaH },
-      { x: areaX + (cw + gap) * 2, y: areaY, w: cw, h: areaH },
-    ];
-  } else if (layout === "hero_3") {
-    const lw = areaW * 0.6;
-    const rw = areaW - lw - gap;
-    const rh = (areaH - gap) / 2;
-    rects = [
-      { x: areaX, y: areaY, w: lw, h: areaH },
-      { x: areaX + lw + gap, y: areaY, w: rw, h: rh },
-      { x: areaX + lw + gap, y: areaY + rh + gap, w: rw, h: rh },
-    ];
-  } else {
-    const cw = (areaW - gap * 2) / 3;
-    const ch = (areaH - gap) / 2;
-    for (let r = 0; r < 2; r++) {
-      for (let c = 0; c < 3; c++) {
-        rects.push({
-          x: areaX + c * (cw + gap),
-          y: areaY + r * (ch + gap),
-          w: cw,
-          h: ch,
-        });
-      }
-    }
-  }
 
   const imgs = await Promise.all(
     imageUrls.map(async (u, i) => {
@@ -279,25 +834,276 @@ export async function renderCollageDataUrl(params: {
   const validImgs = imgs.filter(
     (x): x is { img: HTMLImageElement; focus: SmartFocusPoint } => Boolean(x)
   );
+  const pick = (i: number) =>
+    validImgs.length > 0 ? validImgs[i % validImgs.length] : undefined;
 
-  rects.forEach((rect, idx) => {
-    ctx.fillStyle = palette.frame;
-    ctx.fillRect(rect.x - 4, rect.y - 4, rect.w + 8, rect.h + 8);
-    const entry = validImgs[idx % Math.max(1, validImgs.length)];
-    if (entry) {
-      drawSmartCoverImage(ctx, entry.img, rect.x, rect.y, rect.w, rect.h, entry.focus);
-    }
-  });
+  // Normalize legacy layout IDs gracefully
+  const effectiveLayout: "scrapbook_kraft" | "torn_paper" | "polaroid_tape" | "story_mosaic" =
+    layout === "torn_paper" || layout === "strip_3"
+      ? "torn_paper"
+      : layout === "polaroid_tape" || layout === "hero_3"
+      ? "polaroid_tape"
+      : layout === "story_mosaic" || layout === "story_6"
+      ? "story_mosaic"
+      : "scrapbook_kraft";
 
-  // Footer event title + short quote
-  ctx.fillStyle = palette.text;
-  ctx.font = "bold 34px Georgia, serif";
-  ctx.textAlign = "center";
-  ctx.fillText(title, width / 2, height - 78);
+  // 1. Base textured paper background
+  drawPaperTexture(ctx, W, H, palette.bg, isDark);
 
-  ctx.fillStyle = palette.accent;
-  ctx.font = "italic 22px Georgia, serif";
-  ctx.fillText(`“${quote}”`, width / 2, height - 42);
+  if (effectiveLayout === "scrapbook_kraft") {
+    // SAMPLE 1: Kraft Scrapbook with 5 staggered Polaroids, torn edges, stars, bunting & quote note
+    drawTornCornerScrap(ctx, W, isDark ? "rgba(255,255,255,0.06)" : "rgba(248,242,232,0.85)");
+    drawTornBottomLayer(ctx, W, H, H - 235, palette.bgDeep, 14);
+
+    // Handwritten Script Event Title
+    ctx.save();
+    ctx.fillStyle = palette.text;
+    ctx.textAlign = "center";
+    ctx.font = "italic bold 78px 'Brush Script MT', 'Segoe Script', Georgia, serif";
+    ctx.fillText(title, W * 0.56, 155);
+    ctx.restore();
+
+    // Small hand-drawn stars & brass paperclip accents
+    drawStarDoodle(ctx, 305, 118, 22, palette.text, 0.2);
+    drawStarDoodle(ctx, 845, 112, 18, palette.text, -0.3);
+    drawStarDoodle(ctx, 865, 315, 22, palette.text, 0.4);
+    drawPaperclip(ctx, 975, 415, -0.55, isDark ? palette.accent : "#6B4F35");
+    drawWashiTape(ctx, 185, 108, 128, 34, -0.22, palette.tape, false);
+
+    // 5 Staggered organic Polaroid prints (left 2, center 2, right 2 balanced)
+    drawFramedPrint(ctx, pick(0), { cx: 210, cy: 405, w: 265, h: 310, border: 14, frameColor: palette.frame });
+    drawFramedPrint(ctx, pick(1), { cx: 210, cy: 785, w: 265, h: 310, border: 14, frameColor: palette.frame });
+
+    drawFramedPrint(ctx, pick(2), { cx: 540, cy: 525, w: 270, h: 315, border: 14, frameColor: palette.frame });
+    drawFramedPrint(ctx, pick(3), { cx: 540, cy: 905, w: 270, h: 315, border: 14, frameColor: palette.frame });
+
+    drawFramedPrint(ctx, pick(4), { cx: 870, cy: 615, w: 265, h: 310, border: 14, frameColor: palette.frame });
+    drawFramedPrint(ctx, pick(5), { cx: 870, cy: 995, w: 265, h: 310, border: 14, frameColor: palette.frame });
+
+    // Doodle bunting across left side
+    drawBunting(ctx, -10, 1045, 365, 970, [], 6, true);
+
+    // Torn-linen quote note card pinned with tape
+    drawQuoteNoteCard(ctx, richQuote, {
+      cx: 355,
+      cy: 1275,
+      w: 510,
+      h: 235,
+      rot: 0.04,
+      bg: palette.paper,
+      textColor: isDark ? palette.text : "#2E241C",
+      tapeColor: palette.tape,
+      torn: true,
+    });
+
+    // Bottom right botanical accent
+    drawBotanicalSprig(ctx, 645, 1345, -1.15, 175, isDark ? palette.accent : "#8C7453");
+  } else if (effectiveLayout === "torn_paper") {
+    // SAMPLE 2: Torn-Paper Tilted Collage with faint calligraphy, date strip & festive bunting
+    drawFaintCalligraphyBackdrop(ctx, W, H, isDark ? "#FFFFFF" : "#3E2E20");
+
+    // 4 Tilted overlapping torn-edge photo prints
+    drawFramedPrint(ctx, pick(0), {
+      cx: 355,
+      cy: 340,
+      w: 510,
+      h: 460,
+      rot: -0.075,
+      torn: true,
+      border: 18,
+      seed: 12,
+      frameColor: palette.frame,
+    });
+    drawFramedPrint(ctx, pick(1), {
+      cx: 760,
+      cy: 645,
+      w: 470,
+      h: 430,
+      rot: 0.055,
+      torn: true,
+      border: 18,
+      seed: 23,
+      frameColor: palette.frame,
+    });
+    drawFramedPrint(ctx, pick(2), {
+      cx: 270,
+      cy: 860,
+      w: 455,
+      h: 500,
+      rot: -0.04,
+      torn: true,
+      border: 18,
+      seed: 31,
+      frameColor: palette.frame,
+    });
+    drawFramedPrint(ctx, pick(3), {
+      cx: 740,
+      cy: 1175,
+      w: 510,
+      h: 440,
+      rot: 0.07,
+      torn: true,
+      border: 18,
+      seed: 44,
+      frameColor: palette.frame,
+    });
+
+    // Festive colorful bunting garland at top-right
+    drawBunting(
+      ctx,
+      470,
+      10,
+      1090,
+      180,
+      ["#E89890", "#F1C68C", "#D66558", "#F4D1B8", "#C88B83"],
+      6,
+      false
+    );
+
+    // Date strip paper cutout
+    const dateText = eventDateLabel || "Captured Memories";
+    ctx.save();
+    ctx.translate(820, 268);
+    ctx.rotate(-0.02);
+    ctx.fillStyle = palette.paper;
+    buildTornEdgePath(ctx, -165, -36, 330, 72, 8, 51);
+    ctx.fill();
+    ctx.fillStyle = palette.text;
+    ctx.font = "bold 30px 'Courier New', monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(dateText, 0, 10);
+    ctx.restore();
+
+    // Heart sticker
+    drawHeartSticker(ctx, 905, 420, 62, "#C95A4A");
+
+    // Bold cut-out paper event title banner
+    ctx.save();
+    ctx.translate(295, 1185);
+    ctx.rotate(-0.02);
+    ctx.fillStyle = palette.paper;
+    buildTornEdgePath(ctx, -235, -52, 470, 96, 10, 63);
+    ctx.fill();
+    ctx.fillStyle = palette.text;
+    ctx.textAlign = "center";
+    ctx.font = "bold 46px 'Courier New', Georgia, serif";
+    ctx.fillText(title, 0, 14);
+    ctx.restore();
+
+    // Full-sentence quote strip pinned beneath title
+    ctx.save();
+    ctx.translate(310, 1345);
+    ctx.rotate(0.015);
+    ctx.fillStyle = palette.paper;
+    buildTornEdgePath(ctx, -255, -72, 510, 144, 8, 72);
+    ctx.fill();
+    ctx.fillStyle = isDark ? palette.text : "#2C221A";
+    ctx.font = "italic 20px Georgia, serif";
+    drawWrappedText(ctx, `“${richQuote}”`, 0, -28, 455, 29, "center");
+    ctx.restore();
+  } else if (effectiveLayout === "polaroid_tape") {
+    // SAMPLE 3: Minimal Botanical Polaroid with gingham washi tape & kraft quote note
+    drawFaintCalligraphyBackdrop(ctx, W, H, isDark ? "#FFFFFF" : "#7A6A58");
+
+    // Delicate corner botanical leaf sprigs
+    drawBotanicalSprig(ctx, -10, 18, 0.35, 310, isDark ? palette.accent : "#5A6B4A");
+    drawBotanicalSprig(ctx, 50, 1180, -1.2, 290, isDark ? palette.accent : "#6E7F5E");
+    drawBotanicalSprig(ctx, 980, 1460, -2.55, 300, isDark ? palette.accent : "#6E7F5E");
+
+    // Overlapping Polaroid prints
+    drawFramedPrint(ctx, pick(0), {
+      cx: 365,
+      cy: 300,
+      w: 390,
+      h: 280,
+      border: 18,
+      polaroidBottom: 56,
+      rot: -0.02,
+      frameColor: palette.frame,
+    });
+    drawWashiTape(ctx, 365, 135, 150, 34, -0.2, palette.tape, true);
+
+    drawFramedPrint(ctx, pick(1), {
+      cx: 745,
+      cy: 560,
+      w: 360,
+      h: 420,
+      border: 18,
+      polaroidBottom: 68,
+      rot: 0.015,
+      frameColor: palette.frame,
+    });
+
+    // Flowing script title between photos
+    ctx.save();
+    ctx.fillStyle = palette.text;
+    ctx.textAlign = "center";
+    ctx.font = "italic 82px 'Brush Script MT', 'Segoe Script', Georgia, serif";
+    ctx.fillText(title, 330, 625);
+    ctx.restore();
+
+    drawFramedPrint(ctx, pick(2), {
+      cx: 325,
+      cy: 1050,
+      w: 380,
+      h: 430,
+      border: 18,
+      polaroidBottom: 68,
+      rot: -0.012,
+      frameColor: palette.frame,
+    });
+
+    // Kraft quote card taped beneath right Polaroid
+    drawQuoteNoteCard(ctx, richQuote, {
+      cx: 745,
+      cy: 1110,
+      w: 380,
+      h: 340,
+      rot: 0.012,
+      bg: palette.paper,
+      textColor: isDark ? palette.text : "#2D231B",
+      tapeColor: palette.tape,
+      torn: false,
+      gingham: true,
+    });
+  } else {
+    // ROYAL STORY: Luxury Dark/Gold Editorial Scrapbook
+    drawTornBottomLayer(ctx, W, H, H - 250, palette.bgDeep, 31);
+    ctx.strokeStyle = palette.accent;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(32, 32, W - 64, H - 64);
+
+    ctx.fillStyle = palette.accent;
+    ctx.textAlign = "center";
+    ctx.font = "bold 22px Georgia, serif";
+    ctx.fillText((eventDateLabel || "FEATURED MEMORIES").toUpperCase(), W / 2, 108);
+
+    ctx.fillStyle = palette.text;
+    ctx.font = "italic bold 70px Georgia, serif";
+    ctx.fillText(title, W / 2, 185);
+
+    drawStarDoodle(ctx, 145, 145, 22, palette.accent, 0.2);
+    drawStarDoodle(ctx, W - 145, 145, 22, palette.accent, -0.2);
+
+    // Asymmetric hero + 4 gallery Polaroids
+    drawFramedPrint(ctx, pick(0), { cx: 365, cy: 525, w: 500, h: 520, rot: -0.025, border: 16, frameColor: palette.frame });
+    drawFramedPrint(ctx, pick(1), { cx: 815, cy: 400, w: 300, h: 280, rot: 0.035, border: 14, frameColor: palette.frame });
+    drawFramedPrint(ctx, pick(2), { cx: 815, cy: 725, w: 300, h: 280, rot: -0.02, border: 14, frameColor: palette.frame });
+    drawFramedPrint(ctx, pick(3), { cx: 325, cy: 1000, w: 350, h: 290, rot: 0.02, border: 14, frameColor: palette.frame });
+    drawFramedPrint(ctx, pick(4), { cx: 745, cy: 1020, w: 350, h: 290, rot: -0.03, border: 14, frameColor: palette.frame });
+
+    drawQuoteNoteCard(ctx, richQuote, {
+      cx: W / 2,
+      cy: 1320,
+      w: 760,
+      h: 190,
+      rot: 0,
+      bg: palette.paper,
+      textColor: isDark ? palette.text : "#2A2018",
+      tapeColor: palette.accent,
+      torn: true,
+    });
+  }
 
   return canvas.toDataURL("image/png");
 }

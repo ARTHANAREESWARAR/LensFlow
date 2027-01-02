@@ -50,6 +50,7 @@ import {
   COLLAGE_LAYOUTS,
   COLLAGE_THEMES,
   applyBackgroundEnhanceMode,
+  generateRichCollageQuote,
   renderCollageDataUrl,
   type BackgroundEnhanceMode,
   type CollageLayoutId,
@@ -181,10 +182,10 @@ export function GuestQrClient() {
   const [enhancedPreviewUrl, setEnhancedPreviewUrl] = useState<string | null>(null);
   const [compareSlider, setCompareSlider] = useState(50);
 
-  // Module 03 P2: Instant Photo Collage Modal
+  // Module 03 P2: Editorial Scrapbook Photo Collage Modal
   const [collageOpen, setCollageOpen] = useState(false);
-  const [collageLayout, setCollageLayout] = useState<CollageLayoutId>("grid_2x2");
-  const [collageTheme, setCollageTheme] = useState<CollageThemeId>("obsidian");
+  const [collageLayout, setCollageLayout] = useState<CollageLayoutId>("scrapbook_kraft");
+  const [collageTheme, setCollageTheme] = useState<CollageThemeId>("kraft");
   const [collagePreviewUrl, setCollagePreviewUrl] = useState<string | null>(null);
   const [collageBusy, setCollageBusy] = useState(false);
 
@@ -772,13 +773,19 @@ export function GuestQrClient() {
 
     setCollageBusy(true);
     try {
-      const quote = generateSlideQuote(preview.event_name, "Special Events", 0, 1);
+      const richQuote = generateRichCollageQuote(
+        preview.event_name,
+        preview.event_type,
+        layout.length + theme.length
+      );
       const dataUrl = await renderCollageDataUrl({
         imageUrls: urls,
         layout,
         theme,
         title: preview.event_name,
-        quote,
+        quote: richQuote,
+        eventType: preview.event_type,
+        eventDateLabel: formatDate(preview.event_date),
       });
       setCollagePreviewUrl(dataUrl);
     } finally {
@@ -852,15 +859,18 @@ export function GuestQrClient() {
           .filter((u): u is string => Boolean(u));
         const quote = generateSlideQuote(preview.event_name, "Special Events", 0, 1);
 
-        // 1. Auto-create face-safe Collage PNG
+        // 1. Auto-create Editorial Scrapbook Collage PNG with heartfelt AI quote
+        const richQuote = generateRichCollageQuote(preview.event_name, preview.event_type, 0);
         const collagePromise =
           urls.length > 0
             ? renderCollageDataUrl({
                 imageUrls: urls,
-                layout: urls.length >= 4 ? "grid_2x2" : "strip_3",
-                theme: "ivory",
+                layout: "scrapbook_kraft",
+                theme: "kraft",
                 title: preview.event_name,
-                quote,
+                quote: richQuote,
+                eventType: preview.event_type,
+                eventDateLabel: formatDate(preview.event_date),
               })
             : Promise.resolve("");
 
@@ -1761,8 +1771,8 @@ export function GuestQrClient() {
                             {autoCollageUrl ? (
                               <img
                                 src={autoCollageUrl}
-                                alt="Auto-created Collage"
-                                className="mx-auto max-h-[580px] w-full rounded-2xl bg-black/30 object-contain shadow-lg"
+                                alt="Auto-created Scrapbook Collage"
+                                className="mx-auto max-h-[680px] w-auto rounded-2xl shadow-2xl"
                               />
                             ) : (
                               <div className="flex h-64 flex-col items-center justify-center gap-3 rounded-2xl bg-black/30 text-slate-300">

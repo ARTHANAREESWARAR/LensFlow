@@ -597,7 +597,7 @@ export function GuestQrClient() {
 
   const handleGenerateMemoryVideo = async () => {
     if (!preview || videoRecording) return;
-    const source = hasActiveFaceResults && matchedGalleryItems.length > 0 ? matchedGalleryItems : galleryItems;
+    const source = beautyRankedItems.length > 0 ? beautyRankedItems : galleryItems;
     const urls = source
       .slice(0, 8)
       .map((it) => it.thumbnail_url || it.download_url)
@@ -650,7 +650,7 @@ export function GuestQrClient() {
   };
 
   const openFrameDesigner = (item?: PublishedGalleryItem) => {
-    const target = item ?? (hasActiveFaceResults && matchedGalleryItems[0] ? matchedGalleryItems[0] : galleryItems[0]);
+    const target = item ?? beautyRankedItems[0] ?? galleryItems[0];
     if (!target) return;
     setFrameTarget(target);
     setFrameStyle("classic_gold");
@@ -733,15 +733,13 @@ export function GuestQrClient() {
     }
   };
 
-  // Module 03 (P2): Build Instant Photo Collage PNG
+  // Module 03 (P2): Build Instant Photo Collage PNG using beauty-ranked photos
   const rebuildCollagePreview = async (
     layout: CollageLayoutId,
     theme: CollageThemeId
   ) => {
     if (!preview) return;
-    const source = hasActiveFaceResults && matchedGalleryItems.length > 0
-      ? matchedGalleryItems
-      : galleryItems;
+    const source = beautyRankedItems.length > 0 ? beautyRankedItems : galleryItems;
     const urls = source
       .slice(0, 6)
       .map((it) => it.thumbnail_url || it.download_url)
@@ -794,6 +792,22 @@ export function GuestQrClient() {
   const downloadsUnlocked =
     Boolean(preview?.access_policy.allow_downloads) && hasActiveFaceResults;
 
+  // Sort matched photos by overall visual quality & framing appeal — NEVER blindly forcing the
+  // uploaded 100% selfie photo to #0 in Albums, Videos, Frames, or Collages!
+  const beautyRankedItems = useMemo(() => {
+    const base = hasActiveFaceResults ? matchedGalleryItems : galleryItems;
+    return [...base].sort((a, b) => {
+      const qa = a.quality_score ?? 75;
+      const qb = b.quality_score ?? 75;
+      const groupBonusA = (faceMatches[a.media_asset_id]?.faceCount ?? a.estimated_faces ?? 0) >= 2 ? 4 : 0;
+      const groupBonusB = (faceMatches[b.media_asset_id]?.faceCount ?? b.estimated_faces ?? 0) >= 2 ? 4 : 0;
+      // Avoid blindly putting an exact ~99-100% uploaded selfie copy ahead of better-framed event shots
+      const exactSelfiePenaltyA = (faceMatches[a.media_asset_id]?.confidencePercent ?? 0) >= 98 ? -6 : 0;
+      const exactSelfiePenaltyB = (faceMatches[b.media_asset_id]?.confidencePercent ?? 0) >= 98 ? -6 : 0;
+      return qb + groupBonusB + exactSelfiePenaltyB - (qa + groupBonusA + exactSelfiePenaltyA);
+    });
+  }, [hasActiveFaceResults, matchedGalleryItems, galleryItems, faceMatches]);
+
   // Dynamic 6-Step Progress Indicator (advances smoothly through Enhance -> Create -> Save!)
   const activeStep = hasSavedAny
     ? 6
@@ -807,10 +821,13 @@ export function GuestQrClient() {
     ? 2
     : 1;
 
-  // Build Personalised 3D Folding Album automatically!
+  // Build Personalised 3D Folding Album automatically using beauty-ranked order (NOT selfie-first!)
   const handleCreateGuestAlbum = async (scope: "matched" | "all") => {
     if (!preview) return;
-    const sourceItems = scope === "matched" ? matchedGalleryItems : galleryItems;
+    const sourceItems =
+      scope === "matched"
+        ? beautyRankedItems
+        : [...galleryItems].sort((a, b) => (b.quality_score ?? 75) - (a.quality_score ?? 75));
     if (sourceItems.length === 0) return;
 
     setBuildingGuestAlbum(true);
@@ -1511,7 +1528,7 @@ export function GuestQrClient() {
                         whileTap={{ scale: 0.99 }}
                         type="button"
                         onClick={() => {
-                          const target = matchedGalleryItems[0] ?? galleryItems[0];
+                          const target = beautyRankedItems[0] ?? galleryItems[0];
                           if (target) openEnhancePreview(target);
                         }}
                         className="flex items-center justify-between rounded-2xl border border-fuchsia-400/40 bg-fuchsia-500/10 px-5 py-3.5 text-left hover:bg-fuchsia-500/20"
@@ -2234,7 +2251,7 @@ export function GuestQrClient() {
                     <video src={videoBlobUrl} controls autoPlay className="h-full w-full object-contain" />
                   ) : (
                     (() => {
-                      const srcList = hasActiveFaceResults && matchedGalleryItems.length > 0 ? matchedGalleryItems : galleryItems;
+                      const srcList = beautyRankedItems.length > 0 ? beautyRankedItems : galleryItems;
                       const current = srcList[videoSlideIdx % Math.max(1, srcList.length)];
                       return current ? (
                         <>
@@ -2369,13 +2386,48 @@ export function GuestQrClient() {
                   </label>
                 </div>
 
-                <div className="flex max-h-[58vh] w-full items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-black/50 p-4">
+                <div className="flex max-h-[52vh] w-full items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-black/50 p-4">
                   {frameBusy ? (
                     <Loader2 className="h-7 w-7 animate-spin text-amber-300" />
                   ) : framePreviewUrl ? (
-                    <img src={framePreviewUrl} alt="Framed print preview" className="max-h-[52vh] w-auto object-contain shadow-2xl" />
+                    <img src={framePreviewUrl} alt="Framed print preview" className="max-h-[46vh] w-auto object-contain shadow-2xl" />
                   ) : null}
                 </div>
+
+                {/* Select ANY photo to frame */}
+                {galleryItems.length > 1 && (
+                  <div className="mt-3">
+                    <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Choose photo to frame ({galleryItems.length} available):
+                    </p>
+                    <div className="flex gap-2 overflow-x-auto pb-1">
+                      {(beautyRankedItems.length > 0 ? beautyRankedItems : galleryItems).map((it) => {
+                        const selected = frameTarget.media_asset_id === it.media_asset_id;
+                        return (
+                          <button
+                            key={`fr-pick-${it.id}`}
+                            type="button"
+                            onClick={() => {
+                              setFrameTarget(it);
+                              rebuildFramePreview(it, frameStyle, frameMatWidth);
+                            }}
+                            className={`h-14 w-14 shrink-0 overflow-hidden rounded-lg border-2 transition ${
+                              selected
+                                ? "border-amber-400 ring-2 ring-amber-400/40"
+                                : "border-white/15 opacity-65 hover:opacity-100"
+                            }`}
+                          >
+                            <img
+                              src={it.thumbnail_url}
+                              alt={it.file_name}
+                              className="h-full w-full object-cover object-top"
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                   <p className="text-[11px] text-slate-400">

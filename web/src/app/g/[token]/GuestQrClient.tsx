@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { createPortal } from "react-dom";
+import { useParams } from "next/navigation";
 import {
   BookOpen,
   Camera,
@@ -14,12 +14,16 @@ import {
   Heart,
   Loader2,
   Lock,
+  Plus,
   ScanFace,
   Search,
   Share2,
   ShieldAlert,
   Sparkles,
+  Star,
   Upload,
+  Users,
+  Wand2,
   X,
 } from "lucide-react";
 import JSZip from "jszip";
@@ -32,6 +36,7 @@ import {
   matchSelfieAgainstPhotoDescriptors,
   type PhotoFaceMatch,
 } from "@/lib/ai/face-recognition";
+import { autoEnhanceImageDataUrl, type EnhancementReport } from "@/lib/ai/enhance";
 import {
   classifyEventCategory,
   exportAlbumToPdf,
@@ -50,9 +55,27 @@ import type {
   PublishedGalleryItem,
 } from "@/lib/domain/types";
 import { formatDate, generateId } from "@/lib/utils";
-import { Button, Card, Input, PageLoader } from "@/components/ui/primitives";
+import { Button, Input } from "@/components/ui/primitives";
 
 type GuestView = "entry" | "gallery";
+type SmartFilter = "all" | "family" | "best" | "favourites";
+
+interface SavedSelfie {
+  id: string;
+  name: string;
+  descriptor: Float32Array;
+}
+
+const EASE_LUXURY = [0.22, 1, 0.36, 1] as const;
+
+const JOURNEY_STEPS = [
+  { id: 1, label: "QR Entry" },
+  { id: 2, label: "Selfie Match" },
+  { id: 3, label: "Discover" },
+  { id: 4, label: "Enhance" },
+  { id: 5, label: "Create" },
+  { id: 6, label: "Save" },
+];
 
 export function GuestQrClient() {
   const params = useParams<{ token: string }>();
@@ -76,23 +99,24 @@ export function GuestQrClient() {
   const [galleryLoading, setGalleryLoading] = useState(false);
   const [view, setView] = useState<GuestView>("entry");
 
-  // Consent & matching state
+  // Consent & Multi-Selfie matching state (Module 01 P1)
   const [consentChecked, setConsentChecked] = useState(false);
   const [consentGiven, setConsentGiven] = useState(false);
   const [guestSessionId, setGuestSessionId] = useState<string>("");
   const [matchingMode, setMatchingMode] = useState<"all" | "selfie">("all");
   const [confidenceThreshold, setConfidenceThreshold] = useState(50);
-  const [selfieSelected, setSelfieSelected] = useState<string | null>(null);
+  const [selfies, setSelfies] = useState<SavedSelfie[]>([]);
   const [matchingBusy, setMatchingBusy] = useState(false);
   const [matchingStatus, setMatchingStatus] = useState<string | null>(null);
   const [faceMatches, setFaceMatches] = useState<Record<string, PhotoFaceMatch>>({});
+  const [matchedSelfieCounts, setMatchedSelfieCounts] = useState<Record<string, number>>({});
   const descriptorsCacheRef = useRef<Map<string, Float32Array[]>>(new Map());
   const [submitting, setSubmitting] = useState(false);
 
-  // Gallery browsing state
+  // Discover & smart filter state (Modules 01 & 04 P1)
+  const [smartFilter, setSmartFilter] = useState<SmartFilter>("all");
   const [activeCollection, setActiveCollection] = useState<string>("all");
   const [search, setSearch] = useState("");
-  const [favouritesOnly, setFavouritesOnly] = useState(false);
   const [favourites, setFavourites] = useState<Set<string>>(new Set());
   const [reportedIds, setReportedIds] = useState<Set<string>>(new Set());
   const [copiedShare, setCopiedShare] = useState(false);
@@ -104,7 +128,13 @@ export function GuestQrClient() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Automated Instant Guest Album state (created automatically after selfie match!)
+  // Module 02 P1: One-Tap Enhancement Before/After Modal
+  const [enhanceTarget, setEnhanceTarget] = useState<PublishedGalleryItem | null>(null);
+  const [enhancingBusy, setEnhancingBusy] = useState(false);
+  const [enhanceReport, setEnhanceReport] = useState<EnhancementReport | null>(null);
+  const [compareSlider, setCompareSlider] = useState(50);
+
+  // Module 03 P1: Personalised 3D Folding Album Modal
   const [guestAlbum, setGuestAlbum] = useState<AlbumProject | null>(null);
   const [guestAlbumScope, setGuestAlbumScope] = useState<"matched" | "all" | null>(null);
   const [buildingGuestAlbum, setBuildingGuestAlbum] = useState(false);
@@ -207,7 +237,7 @@ export function GuestQrClient() {
       setConsentGiven(true);
       setMatchingMode("selfie");
       setView("gallery");
-      setNotice("Consent recorded. Upload or take a selfie to filter likely matches.");
+      setNotice("Consent recorded. Take or upload 1 or more selfies to find your photos.");
     } catch (err) {
       setError(
         err instanceof Error
@@ -219,79 +249,123 @@ export function GuestQrClient() {
     }
   };
 
-  const handleSelfieUpload = async (file: File | null) => {
+  // Multi-Selfie Matching Engine: scans against ALL uploaded selfies (keeps best match & counts family matches!)
+  const runMultiSelfieScan = async (activeSelfies: SavedSelfie[]) => {
+    const nextMatches: Record<string, PhotoFaceMatch> = {};
+    const nextCounts: Record<string, number> = {};
+    let skippedNoFace = 0;
+
+    for (let i = 0; i < galleryItems.length; i++) {
+      const item = galleryItems[i];
+      setMatchingStatus(`AI scanning photo ${i + 1}/${galleryItems.length}...`);
+      const src = item.thumbnail_url || item.download_url;
+      if (!src) continue;
+
+      let photoDescriptors = descriptorsCacheRef.current.get(item.media_asset_id);
+      if (!photoDescriptors) {
+        try {
+          photoDescriptors = await extractFaceDescriptorsFromSrc(src);
+        } catch {
+          photoDescriptors = [];
+        }
+        descriptorsCacheRef.current.set(item.media_asset_id, photoDescriptors);
+      }
+
+      if (photoDescriptors.length === 0) {
+        skippedNoFace++;
+        nextMatches[item.media_asset_id] = matchSelfieAgainstPhotoDescriptors(
+          activeSelfies[0].descriptor,
+          [],
+          item.media_asset_id
+        );
+        nextCounts[item.media_asset_id] = 0;
+        continue;
+      }
+
+      let best: PhotoFaceMatch | null = null;
+      let hitCount = 0;
+      for (const s of activeSelfies) {
+        const res = matchSelfieAgainstPhotoDescriptors(
+          s.descriptor,
+          photoDescriptors,
+          item.media_asset_id
+        );
+        if (res.confidencePercent >= confidenceThreshold) hitCount++;
+        if (!best || res.confidencePercent > best.confidencePercent) best = res;
+      }
+
+      if (best) nextMatches[item.media_asset_id] = best;
+      nextCounts[item.media_asset_id] = hitCount;
+    }
+
+    setFaceMatches(nextMatches);
+    setMatchedSelfieCounts(nextCounts);
+
+    const matchedCount = Object.values(nextMatches).filter(
+      (m) => m.faceCount > 0 && m.confidencePercent >= confidenceThreshold
+    ).length;
+
+    setNotice(
+      `Found ${matchedCount} matching photo(s) across ${activeSelfies.length} selfie${
+        activeSelfies.length === 1 ? "" : "s"
+      }${
+        skippedNoFace > 0 ? ` (${skippedNoFace} non-face image skipped)` : ""
+      }. Downloads & 3D album are now unlocked!`
+    );
+  };
+
+  const handleSelfieUpload = async (file: File | null, append = false) => {
     if (!file || matchingBusy) return;
     setError(null);
     setNotice(null);
     setMatchingBusy(true);
-    setSelfieSelected(file.name);
     setMatchingMode("selfie");
 
     try {
-      setMatchingStatus("Loading AI face models (first time only)...");
+      setMatchingStatus("Loading neural face models...");
       await loadFaceModels();
 
-      setMatchingStatus("Detecting your face in selfie...");
-      const { descriptors: selfieDescriptors, debugInfo } =
-        await extractFaceDescriptorsFromFileWithDebug(file);
-      if (selfieDescriptors.length === 0) {
-        setFaceMatches({});
-        setSelfieSelected(null);
-        setMatchingMode("all");
+      setMatchingStatus("Detecting face in your selfie...");
+      const { descriptors, debugInfo } = await extractFaceDescriptorsFromFileWithDebug(file);
+      if (descriptors.length === 0) {
         setError(
-          `No clear face detected in your selfie. Please try a well-lit, front-facing selfie (${debugInfo}).`
+          `No clear face detected in "${file.name}". Try a well-lit, front-facing selfie (${debugInfo}).`
         );
         return;
       }
 
-      // Pick the primary (first/largest) face from the selfie
-      const selfieDescriptor = selfieDescriptors[0];
-      const nextMatches: Record<string, PhotoFaceMatch> = {};
-      let skippedNoFace = 0;
-
-      for (let i = 0; i < galleryItems.length; i++) {
-        const item = galleryItems[i];
-        setMatchingStatus(`Scanning photo ${i + 1}/${galleryItems.length}...`);
-        const src = item.thumbnail_url || item.download_url;
-        if (!src) continue;
-
-        let photoDescriptors = descriptorsCacheRef.current.get(item.media_asset_id);
-        if (!photoDescriptors) {
-          try {
-            photoDescriptors = await extractFaceDescriptorsFromSrc(src);
-          } catch {
-            photoDescriptors = [];
-          }
-          descriptorsCacheRef.current.set(item.media_asset_id, photoDescriptors);
-        }
-
-        const result = matchSelfieAgainstPhotoDescriptors(
-          selfieDescriptor,
-          photoDescriptors,
-          item.media_asset_id
-        );
-        if (result.faceCount === 0) skippedNoFace++;
-        nextMatches[item.media_asset_id] = result;
-      }
-
-      setFaceMatches(nextMatches);
-      const matchedCount = Object.values(nextMatches).filter(
-        (m) => m.confidencePercent >= confidenceThreshold
-      ).length;
-      setNotice(
-        `Real AI face scan complete! Found ${matchedCount} matching photo(s) out of ${galleryItems.length}${
-          skippedNoFace > 0
-            ? ` (${skippedNoFace} non-face image/logo skipped)`
-            : ""
-        }. Selfie stayed 100% on your device.`
-      );
+      const newEntry: SavedSelfie = {
+        id: generateId(),
+        name: file.name,
+        descriptor: descriptors[0],
+      };
+      const nextSelfies = append ? [...selfies, newEntry] : [newEntry];
+      setSelfies(nextSelfies);
+      await runMultiSelfieScan(nextSelfies);
     } catch (err) {
-      setFaceMatches({});
       setError(
         err instanceof Error
           ? err.message
-          : "Face recognition failed. Please try another selfie or browse manually."
+          : "Face recognition failed. Please try another selfie."
       );
+    } finally {
+      setMatchingBusy(false);
+      setMatchingStatus(null);
+    }
+  };
+
+  const handleRemoveSelfie = async (id: string) => {
+    const remaining = selfies.filter((s) => s.id !== id);
+    setSelfies(remaining);
+    if (remaining.length === 0) {
+      setFaceMatches({});
+      setMatchedSelfieCounts({});
+      setMatchingMode("all");
+      return;
+    }
+    setMatchingBusy(true);
+    try {
+      await runMultiSelfieScan(remaining);
     } finally {
       setMatchingBusy(false);
       setMatchingStatus(null);
@@ -300,10 +374,11 @@ export function GuestQrClient() {
 
   const handleWithdrawConsent = () => {
     setConsentGiven(false);
-    setSelfieSelected(null);
+    setSelfies([]);
     setFaceMatches({});
+    setMatchedSelfieCounts({});
     setMatchingMode("all");
-    setNotice("Selfie matching cleared. Switched back to manual collection browsing.");
+    setNotice("Selfie matching cleared. Switched back to preview browsing.");
   };
 
   const handleReportMatch = async (item: PublishedGalleryItem) => {
@@ -319,17 +394,25 @@ export function GuestQrClient() {
         reason: matchingMode === "selfie" ? "wrong_match" : "request_removal",
       });
       setReportedIds((prev) => new Set(prev).add(item.media_asset_id));
-      setNotice("Report sent to the studio photographer for review.");
+      setNotice("Report submitted for photographer review. Thank you!");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not submit report.");
     }
   };
 
   const handleShare = async () => {
-    if (typeof window === "undefined") return;
-    await navigator.clipboard.writeText(window.location.href);
-    setCopiedShare(true);
-    setTimeout(() => setCopiedShare(false), 2000);
+    const url = typeof window !== "undefined" ? window.location.href : "";
+    try {
+      if (navigator.share && preview) {
+        await navigator.share({ title: preview.event_name, url });
+      } else {
+        await navigator.clipboard.writeText(url);
+        setCopiedShare(true);
+        setTimeout(() => setCopiedShare(false), 1800);
+      }
+    } catch {
+      // user cancelled share
+    }
   };
 
   const handleDownloadAllZip = async (
@@ -350,16 +433,9 @@ export function GuestQrClient() {
         const item = items[i];
         const src = item.download_url || item.thumbnail_url;
         if (!src) continue;
-
-        let blob: Blob;
-        if (src.startsWith("data:")) {
-          const res = await fetch(src);
-          blob = await res.blob();
-        } else {
-          const res = await fetch(src);
-          if (!res.ok) continue;
-          blob = await res.blob();
-        }
+        const res = await fetch(src);
+        if (!res.ok) continue;
+        const blob = await res.blob();
 
         const rawName = (item.file_name || `photo-${i + 1}.jpg`).replace(
           /[^a-zA-Z0-9._-]/g,
@@ -368,10 +444,7 @@ export function GuestQrClient() {
         const count = (usedNames.get(rawName) ?? 0) + 1;
         usedNames.set(rawName, count);
         const fileName =
-          count === 1
-            ? rawName
-            : rawName.replace(/(\.[^.]+)?$/, `-${count}$1`);
-
+          count === 1 ? rawName : rawName.replace(/(\.[^.]+)?$/, `-${count}$1`);
         zip.file(fileName, blob);
         setDownloadProgress({ done: i + 1, total: items.length });
       }
@@ -389,35 +462,43 @@ export function GuestQrClient() {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
-
-      setNotice(
-        `Downloaded ${items.length} photo(s) as ${safeEvent || "event"}-${label}.zip!`
-      );
+      setNotice(`Downloaded ${items.length} photo(s) as ${safeEvent || "event"}-${label}.zip!`);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Could not create ZIP download. Try saving photos individually."
-      );
+      setError(err instanceof Error ? err.message : "Could not build ZIP download.");
     } finally {
       setDownloadingAll(false);
       setDownloadProgress(null);
     }
   };
 
+  // Module 02: Open live Before/After AI Enhancement preview
+  const openEnhancePreview = async (item: PublishedGalleryItem) => {
+    setEnhanceTarget(item);
+    setEnhanceReport(null);
+    setCompareSlider(50);
+    setEnhancingBusy(true);
+    try {
+      const report = await autoEnhanceImageDataUrl(item.thumbnail_url || item.download_url || "");
+      setEnhanceReport(report);
+    } finally {
+      setEnhancingBusy(false);
+    }
+  };
+
   const hasActiveFaceResults =
     matchingMode === "selfie" &&
-    Boolean(selfieSelected) &&
+    selfies.length > 0 &&
     !matchingBusy &&
     Object.keys(faceMatches).length > 0;
 
-  // ALL matched photos (regardless of active search/collection filter)
   const matchedGalleryItems = useMemo(() => {
     if (!hasActiveFaceResults) return [];
     return galleryItems
       .filter((item) => {
         const match = faceMatches[item.media_asset_id];
-        return Boolean(match && match.faceCount > 0 && match.confidencePercent >= confidenceThreshold);
+        return Boolean(
+          match && match.faceCount > 0 && match.confidencePercent >= confidenceThreshold
+        );
       })
       .sort(
         (a, b) =>
@@ -426,11 +507,21 @@ export function GuestQrClient() {
       );
   }, [hasActiveFaceResults, galleryItems, faceMatches, confidenceThreshold]);
 
-  // Strict privacy & UX rule: NEVER show downloads before selfie face match!
   const downloadsUnlocked =
     Boolean(preview?.access_policy.allow_downloads) && hasActiveFaceResults;
 
-  // Automatically create an instant AI 3D Folding Album for the guest!
+  // Dynamic 6-Step Progress Indicator
+  const activeStep = guestAlbum
+    ? 5
+    : enhanceTarget
+    ? 4
+    : hasActiveFaceResults
+    ? 3
+    : view === "gallery"
+    ? 2
+    : 1;
+
+  // Build Personalised 3D Folding Album automatically!
   const handleCreateGuestAlbum = async (scope: "matched" | "all") => {
     if (!preview) return;
     const sourceItems = scope === "matched" ? matchedGalleryItems : galleryItems;
@@ -476,17 +567,12 @@ export function GuestQrClient() {
         updated_at: it.published_at,
       }));
 
-      // Step 1: Match occasion template automatically
       const match = classifyEventCategory(pseudoEvent, pseudoMedia.length, []);
       const bestTplId = match.templates[0]?.template.id ?? "wed_royal_maroon";
-
-      // Step 2: Analyze ACTUAL selected photo pixels to pick the #1 background style!
       const mood = await analyzeSelectedPhotosMood(pseudoMedia);
       const topStyle =
-        matchBestStylesForPhotos(mood, match.category, 1)[0]?.style.id ??
-        "ps_bokeh_blend";
+        matchBestStylesForPhotos(mood, match.category, 1)[0]?.style.id ?? "ps_bokeh_blend";
 
-      // Step 3: Build optimal 1-to-30 slide album (zero repeats + 2-3 word quotes!)
       const draft = generateAlbumDraft({
         studioId: preview.studio_id,
         event: pseudoEvent,
@@ -498,12 +584,10 @@ export function GuestQrClient() {
         createdByUserId: "guest",
       });
 
-      const styledDraft: AlbumProject = {
+      setGuestAlbum({
         ...draft,
         spreads: draft.spreads.map((sp) => ({ ...sp, art_style: topStyle })),
-      };
-
-      setGuestAlbum(styledDraft);
+      });
       setGuestAlbumScope(scope);
       setGuestAlbumViewIdx(0);
     } catch (err) {
@@ -515,19 +599,21 @@ export function GuestQrClient() {
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = galleryItems.filter((item) => {
+    const base = hasActiveFaceResults ? matchedGalleryItems : galleryItems;
+    return base.filter((item) => {
       if (activeCollection !== "all" && item.collection_id !== activeCollection) {
         return false;
       }
-      if (favouritesOnly && !favourites.has(item.media_asset_id)) {
+      if (smartFilter === "favourites" && !favourites.has(item.media_asset_id)) {
         return false;
       }
-      if (hasActiveFaceResults) {
-        const match = faceMatches[item.media_asset_id];
-        // Strictly reject images with 0 detected faces (logos/decor/text) or below threshold
-        if (!match || match.faceCount === 0 || match.confidencePercent < confidenceThreshold) {
-          return false;
-        }
+      if (smartFilter === "family") {
+        const faces = faceMatches[item.media_asset_id]?.faceCount ?? item.estimated_faces ?? 0;
+        const multiHit = (matchedSelfieCounts[item.media_asset_id] ?? 0) >= 2;
+        if (faces < 2 && !multiHit) return false;
+      }
+      if (smartFilter === "best" && (item.quality_score ?? 0) < 78) {
+        return false;
       }
       if (q) {
         const hay = `${item.file_name} ${item.collection_name} ${item.suggested_scene} ${item.tags.join(" ")}`.toLowerCase();
@@ -535,618 +621,859 @@ export function GuestQrClient() {
       }
       return true;
     });
-
-    if (hasActiveFaceResults) {
-      return [...list].sort(
-        (a, b) =>
-          (faceMatches[b.media_asset_id]?.confidencePercent ?? 0) -
-          (faceMatches[a.media_asset_id]?.confidencePercent ?? 0)
-      );
-    }
-    return list;
   }, [
+    hasActiveFaceResults,
+    matchedGalleryItems,
     galleryItems,
     activeCollection,
-    favouritesOnly,
+    smartFilter,
     favourites,
-    hasActiveFaceResults,
     faceMatches,
-    confidenceThreshold,
+    matchedSelfieCounts,
     search,
   ]);
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50">
-        <PageLoader label="Opening event gallery..." />
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#07090F] text-white">
+        <motion.div
+          animate={{ scale: [1, 1.08, 1], opacity: [0.7, 1, 0.7] }}
+          transition={{ duration: 1.8, repeat: Infinity }}
+          className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-amber-500 shadow-lg shadow-indigo-500/30"
+        >
+          <Camera className="h-7 w-7" />
+        </motion.div>
+        <p className="mt-4 text-sm font-medium text-slate-300">
+          Opening private event gallery...
+        </p>
       </div>
     );
   }
 
   if (!preview || !preview.is_active || preview.is_expired) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
-        <Card className="w-full max-w-md p-8 text-center">
-          <ShieldAlert className="mx-auto h-10 w-10 text-rose-500" />
-          <h1 className="mt-4 text-lg font-bold text-slate-900">
-            This QR link is unavailable
-          </h1>
-          <p className="mt-2 text-sm text-slate-500">
-            The event QR code may have been revoked, expired, or mistyped. Please contact the event photographer for a fresh link.
+      <div className="flex min-h-screen items-center justify-center bg-[#07090F] p-4 text-white">
+        <div className="w-full max-w-md rounded-2xl border border-white/10 bg-white/[0.04] p-8 text-center backdrop-blur-xl">
+          <ShieldAlert className="mx-auto h-10 w-10 text-rose-400" />
+          <h1 className="mt-4 text-lg font-bold">This QR link is unavailable</h1>
+          <p className="mt-2 text-sm text-slate-400">
+            The event QR code may have been revoked or expired. Please ask the photographer for a fresh link.
           </p>
-        </Card>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 px-4 py-8">
-      <div className={`mx-auto ${view === "gallery" ? "max-w-5xl" : "max-w-md"}`}>
-        {/* Studio Header */}
-        <div className="mb-6 flex flex-col items-center text-center">
+    <div className="relative min-h-screen overflow-x-clip bg-[#07090F] text-white">
+      {/* Ambient Grand Aurora Background Orbs */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <motion.div
+          animate={{ x: [0, 30, 0], y: [0, -24, 0] }}
+          transition={{ duration: 16, repeat: Infinity, ease: "easeInOut" }}
+          className="absolute -left-24 -top-24 h-96 w-96 rounded-full bg-indigo-600/20 blur-[120px]"
+        />
+        <motion.div
+          animate={{ x: [0, -28, 0], y: [0, 30, 0] }}
+          transition={{ duration: 19, repeat: Infinity, ease: "easeInOut" }}
+          className="absolute -right-24 top-1/4 h-[28rem] w-[28rem] rounded-full bg-amber-500/15 blur-[130px]"
+        />
+        <motion.div
+          animate={{ scale: [1, 1.12, 1] }}
+          transition={{ duration: 14, repeat: Infinity, ease: "easeInOut" }}
+          className="absolute bottom-0 left-1/3 h-80 w-80 rounded-full bg-emerald-500/10 blur-[120px]"
+        />
+      </div>
+
+      <div
+        className={`relative z-10 mx-auto px-4 py-8 sm:py-10 ${
+          view === "gallery" ? "max-w-6xl" : "max-w-lg"
+        }`}
+      >
+        {/* Grand Studio Hero Header */}
+        <motion.div
+          initial={{ opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.55, ease: EASE_LUXURY }}
+          className="flex flex-col items-center text-center"
+        >
           <div
-            className="flex h-12 w-12 items-center justify-center rounded-2xl text-white shadow-sm"
-            style={{ backgroundColor: preview.studio_brand_color || BRAND.defaultBrandColor }}
+            className="flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-xl ring-1 ring-white/25"
+            style={{
+              backgroundColor: preview.studio_brand_color || BRAND.defaultBrandColor,
+            }}
           >
-            <Camera className="h-6 w-6" />
+            <Camera className="h-7 w-7" />
           </div>
-          <p className="mt-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+          <p className="mt-3 text-[11px] font-bold uppercase tracking-[0.28em] text-amber-300/90">
             {preview.studio_name}
           </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="mt-1.5 text-3xl font-bold tracking-tight text-white sm:text-4xl">
             {preview.event_name}
           </h1>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1.5 text-xs text-slate-400">
             {preview.event_type} · {formatDate(preview.event_date)} · {preview.venue}
           </p>
-        </div>
+        </motion.div>
 
-        {preview.access_policy.requires_password && (
-          <Card className="mb-4 flex items-center gap-3 border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
-            <Lock className="h-4 w-4 shrink-0" />
-            <span>
-              This event has password protection enabled by the studio.
-            </span>
-          </Card>
-        )}
-
-        {error && (
-          <div className="mb-4 rounded-lg bg-rose-50 p-3 text-xs text-rose-700 ring-1 ring-rose-200">
-            {error}
-          </div>
-        )}
-        {notice && (
-          <div className="mb-4 rounded-lg bg-emerald-50 p-3 text-xs text-emerald-700 ring-1 ring-emerald-200">
-            {notice}
-          </div>
-        )}
-
-        {/* ENTRY & BIOMETRIC CONSENT */}
-        {view === "entry" && (
-          <Card className="p-6">
-            <h2 className="text-base font-semibold text-slate-900">
-              Find your photos securely
-            </h2>
-            <p className="mt-1.5 text-sm text-slate-600">
-              Choose whether to opt into selfie matching or browse published event collections manually.
-            </p>
-
-            {preview.access_policy.allow_selfie_matching && (
-              <div className="mt-5 rounded-xl border border-indigo-100 bg-indigo-50/60 p-4">
-                <div className="flex items-start gap-3">
-                  <ScanFace className="mt-0.5 h-5 w-5 shrink-0 text-indigo-600" />
-                  <div className="text-xs leading-relaxed text-slate-700">
-                    <p className="font-semibold text-slate-900">
-                      Privacy &amp; Biometric Consent Notice
-                    </p>
-                    <ul className="mt-1.5 list-disc space-y-1 pl-4">
-                      <li>
-                        <strong>Purpose:</strong> Find likely matches strictly within{" "}
-                        <em>{preview.event_name}</em>.
-                      </li>
-                      <li>
-                        <strong>Retention:</strong> Data stays event-scoped for{" "}
-                        {preview.access_policy.consent_retention_days} days and is never used for training or cross-event search.
-                      </li>
-                      <li>
-                        <strong>Control:</strong> Withdraw consent or report wrong matches anytime.
-                      </li>
-                    </ul>
-                  </div>
-                </div>
-
-                <label className="mt-4 flex items-start gap-2.5 text-xs text-slate-800">
-                  <input
-                    type="checkbox"
-                    checked={consentChecked}
-                    onChange={(e) => setConsentChecked(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600"
-                  />
-                  <span>
-                    I explicitly consent to event-scoped face matching for this event.
-                  </span>
-                </label>
-
-                <Button
-                  className="mt-4 w-full"
-                  disabled={!consentChecked || submitting}
-                  onClick={handleAcceptConsent}
-                >
-                  <ScanFace className="h-4 w-4" />
-                  {submitting ? "Recording consent..." : "Continue with Selfie Matching"}
-                </Button>
-              </div>
-            )}
-
-            {preview.access_policy.allow_manual_browsing && (
-              <Button
-                variant="secondary"
-                className="mt-3 w-full"
-                onClick={() => {
-                  setMatchingMode("all");
-                  setView("gallery");
-                }}
-              >
-                <FolderOpen className="h-4 w-4" />
-                Browse published gallery ({galleryItems.length})
-              </Button>
-            )}
-          </Card>
-        )}
-
-        {/* GALLERY VIEW */}
-        {view === "gallery" && (
-          <div className="space-y-5">
-            {/* Selfie Matching Controls (only if opted in) */}
-            {consentGiven && (
-              <Card className="flex flex-wrap items-center justify-between gap-4 border-indigo-100 bg-indigo-50/50 p-4">
-                <div className="flex items-start gap-3">
-                  <Sparkles className="mt-0.5 h-5 w-5 text-indigo-600 shrink-0" />
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900">
-                      {selfieSelected
-                        ? `Matched using "${selfieSelected}"`
-                        : "Take a selfie or upload a reference photo"}
-                    </p>
-                    <p className="text-xs text-slate-600">
-                      {matchingBusy && matchingStatus
-                        ? matchingStatus
-                        : "Real 128-D AI face recognition runs locally on your device — logos & non-matching faces are excluded."}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <label className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white ${matchingBusy ? "cursor-wait bg-indigo-400" : "cursor-pointer bg-indigo-600 hover:bg-indigo-700"}`}>
-                    {matchingBusy ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Upload className="h-3.5 w-3.5" />
-                    )}
-                    {matchingBusy
-                      ? "Scanning..."
-                      : selfieSelected
-                      ? "Change selfie"
-                      : "Selfie / Photo"}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="user"
-                      disabled={matchingBusy}
-                      className="hidden"
-                      onChange={(e) => {
-                        handleSelfieUpload(e.target.files?.[0] ?? null);
-                        e.target.value = "";
-                      }}
-                    />
-                  </label>
-                  <div className="flex items-center gap-2 text-xs text-slate-600">
-                    <span>Threshold {confidenceThreshold}%</span>
-                    <input
-                      type="range"
-                      min={40}
-                      max={85}
-                      step={5}
-                      value={confidenceThreshold}
-                      onChange={(e) => setConfidenceThreshold(Number(e.target.value))}
-                      className="w-20 accent-indigo-600"
-                    />
-                  </div>
-                  {hasActiveFaceResults && (
-                    <button
-                      onClick={() => setMatchingMode("all")}
-                      className="text-xs font-medium text-indigo-600 hover:underline"
-                    >
-                      Show all ({galleryItems.length})
-                    </button>
-                  )}
-                  {matchingMode === "all" && selfieSelected && Object.keys(faceMatches).length > 0 && (
-                    <button
-                      onClick={() => setMatchingMode("selfie")}
-                      className="text-xs font-medium text-indigo-600 hover:underline"
-                    >
-                      Show matches only
-                    </button>
-                  )}
-                  <button
-                    onClick={handleWithdrawConsent}
-                    className="text-xs font-medium text-rose-600 hover:underline"
-                  >
-                    Withdraw consent
-                  </button>
-                  {downloadsUnlocked &&
-                    filteredItems.length > 0 && (
-                      <Button
-                        size="sm"
-                        disabled={downloadingAll}
-                        onClick={() =>
-                          handleDownloadAllZip(filteredItems, "matched-photos")
-                        }
-                      >
-                        {downloadingAll ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Download className="h-3.5 w-3.5" />
-                        )}
-                        {downloadingAll && downloadProgress
-                          ? `Preparing ${downloadProgress.done}/${downloadProgress.total}...`
-                          : `Download All Matched (${filteredItems.length})`}
-                      </Button>
-                    )}
-                </div>
-              </Card>
-            )}
-
-            {/* Animated Preview Mode Notice (BEFORE selfie matching — no downloads shown!) */}
-            {!hasActiveFaceResults && !matchingBusy && galleryItems.length > 0 && (
-              <motion.div
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200/80 bg-white px-4 py-3 text-xs text-slate-700 shadow-sm"
-              >
-                <div className="flex items-center gap-2">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
-                    <ScanFace className="h-3.5 w-3.5" />
-                  </span>
-                  <span>
-                    <strong>Preview Mode:</strong> Take a selfie or upload your photo above to unlock your matched photos, downloads &amp; instant AI album.
-                  </span>
-                </div>
-              </motion.div>
-            )}
-
-            {/* Smooth AI Face-Scanning Animation Overlay */}
-            <AnimatePresence>
-              {matchingBusy && (
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ duration: 0.3 }}
-                  className="overflow-hidden rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-950 via-slate-900 to-indigo-950 p-5 text-white shadow-lg"
-                >
-                  <div className="flex items-center gap-4">
-                    <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-indigo-500/20">
-                      <span className="absolute inset-0 animate-ping rounded-full bg-indigo-400/30" />
-                      <ScanFace className="relative h-6 w-6 text-indigo-300" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-bold">
-                        AI is matching your face across {galleryItems.length} event photos...
-                      </p>
-                      <p className="mt-0.5 text-xs text-indigo-200">
-                        {matchingStatus || "Running private 128-D neural recognition on your device."}
-                      </p>
-                      <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                        <div className="h-full w-2/3 animate-pulse rounded-full bg-gradient-to-r from-indigo-400 via-amber-400 to-emerald-400" />
-                      </div>
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {/* AUTOMATED ALBUM SELECTION PROMPT (appears automatically after face matching!) */}
-            <AnimatePresence>
-              {hasActiveFaceResults && matchedGalleryItems.length > 0 && !guestAlbum && (
-                <motion.div
-                  initial={{ opacity: 0, y: 14, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-                  className="overflow-hidden rounded-2xl border border-amber-400/40 bg-gradient-to-br from-slate-950 via-[#1a1428] to-slate-900 p-5 text-white shadow-xl"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div>
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 ring-1 ring-emerald-400/30">
-                        <Sparkles className="h-3 w-3" /> {matchedGalleryItems.length} Matched Photo{matchedGalleryItems.length === 1 ? "" : "s"} Found!
-                      </span>
-                      <h3 className="mt-2 text-base font-bold">
-                        Create your instant AI 3D photo album?
-                      </h3>
-                      <p className="mt-1 text-xs text-slate-300">
-                        AI automatically chooses the best occasion template, matching bokeh background &amp; poetic 2–3 word quotes — no manual steps needed.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                    <button
-                      type="button"
-                      disabled={buildingGuestAlbum}
-                      onClick={() => handleCreateGuestAlbum("matched")}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-amber-400/60 bg-gradient-to-r from-amber-500/20 to-indigo-500/20 px-4 py-3 text-left transition hover:scale-[1.01] hover:border-amber-300 disabled:opacity-60"
-                    >
-                      <div>
-                        <p className="text-sm font-bold text-white">
-                          Only My Matched Photos
-                        </p>
-                        <p className="text-[11px] text-amber-200/90">
-                          {matchedGalleryItems.length} photo{matchedGalleryItems.length === 1 ? "" : "s"} featuring you
-                        </p>
-                      </div>
-                      {buildingGuestAlbum ? (
-                        <Loader2 className="h-5 w-5 animate-spin text-amber-300" />
-                      ) : (
-                        <BookOpen className="h-5 w-5 text-amber-300" />
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={buildingGuestAlbum}
-                      onClick={() => handleCreateGuestAlbum("all")}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-3 text-left transition hover:scale-[1.01] hover:border-white/35 hover:bg-white/10 disabled:opacity-60"
-                    >
-                      <div>
-                        <p className="text-sm font-bold text-white">
-                          All Event Photos
-                        </p>
-                        <p className="text-[11px] text-slate-300">
-                          Full {galleryItems.length}-photo event story album
-                        </p>
-                      </div>
-                      {buildingGuestAlbum ? (
-                        <Loader2 className="h-5 w-5 animate-spin text-slate-300" />
-                      ) : (
-                        <Sparkles className="h-5 w-5 text-indigo-300" />
-                      )}
-                    </button>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {/* Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  onClick={() => setActiveCollection("all")}
-                  className={`rounded-full px-3 py-1 text-xs font-medium ${
-                    activeCollection === "all"
-                      ? "bg-indigo-600 text-white"
-                      : "bg-white text-slate-600 ring-1 ring-slate-200"
-                  }`}
-                >
-                  {hasActiveFaceResults
-                    ? `Matched (${filteredItems.length})`
-                    : `All (${galleryItems.length})`}
-                </button>
-                {preview.collections.map((c) => (
-                  <button
-                    key={c.id}
-                    onClick={() => setActiveCollection(c.id)}
-                    className={`rounded-full px-3 py-1 text-xs font-medium ${
-                      activeCollection === c.id
-                        ? "bg-indigo-600 text-white"
-                        : "bg-white text-slate-600 ring-1 ring-slate-200"
+        {/* Animated 6-Step Customer Experience Flow Bar */}
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, delay: 0.08, ease: EASE_LUXURY }}
+          className="mx-auto mt-6 flex max-w-3xl items-center justify-between gap-1 overflow-x-auto rounded-full border border-white/10 bg-white/[0.04] px-3 py-2 backdrop-blur-xl"
+        >
+          {JOURNEY_STEPS.map((st, idx) => {
+            const done = activeStep > st.id;
+            const current = activeStep === st.id;
+            return (
+              <React.Fragment key={st.id}>
+                <div className="flex shrink-0 items-center gap-1.5 px-1">
+                  <span
+                    className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold transition-all ${
+                      done
+                        ? "bg-emerald-500 text-slate-950"
+                        : current
+                        ? "bg-amber-400 text-slate-950 shadow-md shadow-amber-400/40"
+                        : "bg-white/10 text-slate-400"
                     }`}
                   >
-                    {c.name}
-                  </button>
-                ))}
-                <button
-                  onClick={() => setFavouritesOnly((v) => !v)}
-                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium ${
-                    favouritesOnly
-                      ? "bg-rose-600 text-white"
-                      : "bg-white text-slate-600 ring-1 ring-slate-200"
-                  }`}
-                >
-                  <Heart className="h-3 w-3" /> Favourites ({favourites.size})
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2 w-full sm:w-auto">
-                <div className="relative flex-1 sm:w-52">
-                  <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-                  <Input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search scene or tag..."
-                    className="pl-8 py-1.5 text-xs"
-                  />
-                </div>
-                {downloadsUnlocked &&
-                  filteredItems.length > 0 && (
-                    <Button
-                      size="sm"
-                      disabled={downloadingAll}
-                      onClick={() =>
-                        handleDownloadAllZip(
-                          filteredItems,
-                          favouritesOnly ? "favourites" : "matched-photos"
-                        )
-                      }
-                    >
-                      {downloadingAll ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Download className="h-3.5 w-3.5" />
-                      )}
-                      {downloadingAll && downloadProgress
-                        ? `Zipping ${downloadProgress.done}/${downloadProgress.total}...`
-                        : favouritesOnly
-                        ? `Download Favourites (${filteredItems.length})`
-                        : `Download All Matched (${filteredItems.length})`}
-                    </Button>
-                  )}
-                {preview.access_policy.allow_sharing && (
-                  <Button variant="secondary" size="sm" onClick={handleShare}>
-                    {copiedShare ? <Check className="h-3.5 w-3.5" /> : <Share2 className="h-3.5 w-3.5" />}
-                    {copiedShare ? "Copied" : "Share"}
-                  </Button>
-                )}
-              </div>
-            </div>
-
-            {/* Gallery Grid */}
-            {galleryLoading ? (
-              <Card className="p-10 text-center">
-                <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-slate-200 border-t-indigo-600" />
-                <p className="mt-3 text-xs text-slate-500">
-                  Loading published photos...
-                </p>
-              </Card>
-            ) : filteredItems.length === 0 ? (
-              <Card className="p-10 text-center">
-                <FolderOpen className="mx-auto h-8 w-8 text-slate-300" />
-                <p className="mt-3 text-sm font-semibold text-slate-900">
-                  {galleryItems.length === 0
-                    ? "No photos published yet"
-                    : "No photos match your filter"}
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  {galleryItems.length === 0
-                    ? "The studio photographer will publish approved photos here soon."
-                    : "Try lowering the confidence threshold or clearing your search."}
-                </p>
-                {galleryItems.length === 0 && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="mt-4"
-                    onClick={() => window.location.reload()}
+                    {done ? "✓" : st.id}
+                  </span>
+                  <span
+                    className={`hidden text-[11px] font-semibold sm:inline ${
+                      current
+                        ? "text-white"
+                        : done
+                        ? "text-emerald-300"
+                        : "text-slate-500"
+                    }`}
                   >
-                    Refresh gallery
-                  </Button>
+                    {st.label}
+                  </span>
+                </div>
+                {idx < JOURNEY_STEPS.length - 1 && (
+                  <div
+                    className={`h-px min-w-[10px] flex-1 transition-colors ${
+                      done ? "bg-emerald-500/60" : "bg-white/10"
+                    }`}
+                  />
                 )}
-              </Card>
-            ) : (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {filteredItems.map((item, idx) => {
-                  const isFav = favourites.has(item.media_asset_id);
-                  const isReported = reportedIds.has(item.media_asset_id);
-                  return (
-                    <motion.div
-                      key={item.id}
-                      initial={{ opacity: 0, y: 14, scale: 0.98 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      transition={{
-                        duration: 0.32,
-                        delay: Math.min(idx * 0.035, 0.35),
-                        ease: [0.22, 1, 0.36, 1],
-                      }}
-                    >
-                    <Card className="group overflow-hidden transition-shadow duration-300 hover:shadow-lg">
-                      <div className="relative aspect-[4/3] overflow-hidden bg-slate-100">
-                        <img
-                          src={item.thumbnail_url}
-                          alt={item.file_name}
-                          className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
-                        />
-                        {hasActiveFaceResults && faceMatches[item.media_asset_id] && (
-                          <span className="absolute left-2.5 top-2.5 rounded-full bg-emerald-600/95 px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-sm">
-                            {faceMatches[item.media_asset_id].confidencePercent}% face match
-                          </span>
-                        )}
-                        <button
-                          onClick={() => toggleFavourite(item.media_asset_id)}
-                          aria-label="Toggle favourite"
-                          className={`absolute right-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-white/90 shadow-sm transition-colors ${
-                            isFav ? "text-rose-600" : "text-slate-500 hover:text-rose-500"
-                          }`}
-                        >
-                          <Heart className={`h-4 w-4 ${isFav ? "fill-current" : ""}`} />
-                        </button>
-                      </div>
-                      <div className="flex items-center justify-between gap-2 p-3">
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-semibold text-slate-900">
-                            {item.collection_name} · {item.suggested_scene}
-                          </p>
-                          <p className="truncate text-[10px] text-slate-500">
-                            {item.tags.slice(0, 3).map((t) => `#${t}`).join(" ")}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {downloadsUnlocked && (item.download_url || item.thumbnail_url) && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const href = item.download_url || item.thumbnail_url;
-                                const a = document.createElement("a");
-                                a.href = href;
-                                a.download = item.file_name || "photo.jpg";
-                                document.body.appendChild(a);
-                                a.click();
-                                a.remove();
-                              }}
-                              className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
-                              title="Download photo"
-                            >
-                              <Download className="h-3.5 w-3.5" /> Save
-                            </button>
-                          )}
-                          <button
-                            onClick={() => handleReportMatch(item)}
-                            disabled={isReported}
-                            title="Report wrong match or request removal"
-                            className={`rounded-lg p-1.5 ${
-                              isReported
-                                ? "text-amber-600"
-                                : "text-slate-400 hover:bg-slate-100 hover:text-amber-600"
-                            }`}
-                          >
-                            <Flag className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    </Card>
-                    </motion.div>
-                  );
-                })}
-              </div>
-            )}
+              </React.Fragment>
+            );
+          })}
+        </motion.div>
 
-            <button
-              onClick={() => setView("entry")}
-              className="block mx-auto text-xs font-medium text-indigo-600 hover:underline"
-            >
-              Back to consent &amp; entry options
-            </button>
+        {preview.access_policy.requires_password && (
+          <div className="mx-auto mt-4 flex max-w-lg items-center gap-3 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3.5 text-xs text-amber-200 backdrop-blur">
+            <Lock className="h-4 w-4 shrink-0" />
+            <span>Password protection is enabled by the studio for this event.</span>
           </div>
         )}
 
-        <p className="mt-8 text-center text-[11px] text-slate-400">
-          Powered by {BRAND.name} · Event-scoped private access
+        <AnimatePresence>
+          {error && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              className="mx-auto mt-4 max-w-3xl rounded-xl border border-rose-400/30 bg-rose-500/15 px-4 py-3 text-xs text-rose-200 backdrop-blur"
+            >
+              {error}
+            </motion.div>
+          )}
+          {notice && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              className="mx-auto mt-4 max-w-3xl rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-4 py-3 text-xs text-emerald-200 backdrop-blur"
+            >
+              {notice}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* STEP 1: GRAND ENTRY & CONSENT */}
+        <AnimatePresence mode="wait">
+          {view === "entry" && (
+            <motion.div
+              key="entry"
+              initial={{ opacity: 0, y: 20, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -16 }}
+              transition={{ duration: 0.45, ease: EASE_LUXURY }}
+              className="mt-7 rounded-3xl border border-white/15 bg-white/[0.05] p-6 shadow-2xl backdrop-blur-2xl sm:p-7"
+            >
+              <div className="text-center">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/20 px-3 py-1 text-[11px] font-semibold text-indigo-300 ring-1 ring-indigo-400/30">
+                  <Sparkles className="h-3 w-3" /> Private AI Memory Platform
+                </span>
+                <h2 className="mt-3 text-xl font-bold text-white">
+                  Discover Your Personal Memories
+                </h2>
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+                  One seamless journey: find yourself &amp; family via selfie, enhance photos with one tap, and flip through your personalised 3D album.
+                </p>
+              </div>
+
+              {preview.access_policy.allow_selfie_matching && (
+                <div className="mt-6 rounded-2xl border border-indigo-400/30 bg-indigo-500/10 p-4">
+                  <div className="flex items-start gap-3">
+                    <ScanFace className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
+                    <div className="text-xs leading-relaxed text-slate-200">
+                      <p className="font-bold text-white">Privacy-First Face Consent</p>
+                      <p className="mt-1 text-slate-300">
+                        Your selfie runs <strong>locally on your device</strong> strictly inside{" "}
+                        <em>{preview.event_name}</em> for {preview.access_policy.consent_retention_days} days. Never shared or used for training.
+                      </p>
+                    </div>
+                  </div>
+
+                  <label className="mt-4 flex cursor-pointer items-start gap-2.5 text-xs text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={consentChecked}
+                      onChange={(e) => setConsentChecked(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-white/30 bg-white/10 text-amber-400 accent-amber-400"
+                    />
+                    <span>I consent to private event-scoped face matching.</span>
+                  </label>
+
+                  <Button
+                    className="mt-4 w-full bg-gradient-to-r from-amber-500 via-indigo-500 to-indigo-600 text-white shadow-lg shadow-indigo-500/25 hover:opacity-95"
+                    disabled={!consentChecked || submitting}
+                    onClick={handleAcceptConsent}
+                  >
+                    <ScanFace className="h-4 w-4" />
+                    {submitting ? "Opening AI Scanner..." : "Continue with AI Selfie Match"}
+                  </Button>
+                </div>
+              )}
+
+              {preview.access_policy.allow_manual_browsing && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMatchingMode("all");
+                    setView("gallery");
+                  }}
+                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
+                >
+                  <FolderOpen className="h-4 w-4" />
+                  Preview Gallery Only ({galleryItems.length} photos)
+                </button>
+              )}
+            </motion.div>
+          )}
+
+          {/* STEPS 2–6: UNIFIED 4-PILLAR GALLERY EXPERIENCE */}
+          {view === "gallery" && (
+            <motion.div
+              key="gallery"
+              initial={{ opacity: 0, y: 18 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.45, ease: EASE_LUXURY }}
+              className="mt-7 space-y-6"
+            >
+              {/* MODULE 01 · MULTI-SELFIE DISCOVERY HUB */}
+              <div className="rounded-3xl border border-white/15 bg-white/[0.05] p-5 shadow-2xl backdrop-blur-2xl">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-amber-500 shadow-lg">
+                      <ScanFace className="h-5 w-5 text-white" />
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-amber-300">
+                        Module 01 · AI Photo Discovery
+                      </p>
+                      <h3 className="text-sm font-bold text-white sm:text-base">
+                        {selfies.length > 0
+                          ? `Matched using ${selfies.length} selfie${selfies.length === 1 ? "" : "s"} (Multi-Selfie & Family)`
+                          : "Take a selfie to unlock your photos, enhancement & 3D album"}
+                      </h3>
+                      <p className="text-xs text-slate-400">
+                        {hasActiveFaceResults
+                          ? "Add another family member's selfie to discover group & family photos together."
+                          : "Preview mode only — downloads stay locked until your face is matched."}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold shadow-lg transition ${
+                        matchingBusy
+                          ? "cursor-wait bg-indigo-500/50 text-white"
+                          : "cursor-pointer bg-gradient-to-r from-amber-500 to-indigo-500 text-white hover:scale-[1.02]"
+                      }`}
+                    >
+                      {matchingBusy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : selfies.length > 0 ? (
+                        <Plus className="h-3.5 w-3.5" />
+                      ) : (
+                        <Upload className="h-3.5 w-3.5" />
+                      )}
+                      {matchingBusy
+                        ? "Scanning..."
+                        : selfies.length > 0
+                        ? "Add Family Selfie"
+                        : "Selfie / Upload Photo"}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="user"
+                        disabled={matchingBusy}
+                        className="hidden"
+                        onChange={(e) => {
+                          if (!consentGiven) setConsentGiven(true);
+                          handleSelfieUpload(e.target.files?.[0] ?? null, selfies.length > 0);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+
+                    <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-[11px] text-slate-300">
+                      <span>Match {confidenceThreshold}%</span>
+                      <input
+                        type="range"
+                        min={40}
+                        max={85}
+                        step={5}
+                        value={confidenceThreshold}
+                        onChange={(e) => setConfidenceThreshold(Number(e.target.value))}
+                        className="w-16 accent-amber-400"
+                      />
+                    </div>
+
+                    {selfies.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleWithdrawConsent}
+                        className="text-[11px] font-semibold text-rose-300 hover:text-rose-200 hover:underline"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Active Multi-Selfie Chips */}
+                {selfies.length > 0 && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3">
+                    {selfies.map((s, idx) => (
+                      <span
+                        key={s.id}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3 py-1 text-[11px] font-medium text-emerald-200"
+                      >
+                        <Check className="h-3 w-3" />
+                        Selfie {idx + 1}: {s.name.slice(0, 18)}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveSelfie(s.id)}
+                          aria-label="Remove selfie"
+                          className="ml-0.5 opacity-70 hover:opacity-100"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Animated Neural Face-Scanning Banner */}
+              <AnimatePresence>
+                {matchingBusy && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    className="rounded-2xl border border-indigo-400/30 bg-gradient-to-r from-indigo-950/90 via-slate-900/90 to-indigo-950/90 p-5 shadow-xl backdrop-blur-xl"
+                  >
+                    <div className="flex items-center gap-4">
+                      <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-indigo-500/20">
+                        <span className="absolute inset-0 animate-ping rounded-full bg-amber-400/30" />
+                        <ScanFace className="relative h-6 w-6 text-amber-300" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold text-white">
+                          AI is scanning {galleryItems.length} event photos...
+                        </p>
+                        <p className="text-xs text-indigo-200">
+                          {matchingStatus || "Private 128-D neural recognition running on your device."}
+                        </p>
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                          <motion.div
+                            animate={{ x: ["-100%", "100%"] }}
+                            transition={{ duration: 1.4, repeat: Infinity, ease: "easeInOut" }}
+                            className="h-full w-1/2 rounded-full bg-gradient-to-r from-indigo-400 via-amber-400 to-emerald-400"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* MODULE 03 · PERSONALISED 3D ALBUM CREATOR (auto-revealed after selfie match!) */}
+              <AnimatePresence>
+                {hasActiveFaceResults && matchedGalleryItems.length > 0 && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 18, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.45, ease: EASE_LUXURY }}
+                    className="rounded-3xl border border-amber-400/40 bg-gradient-to-br from-amber-500/15 via-slate-950/90 to-indigo-950/90 p-5 shadow-2xl backdrop-blur-2xl"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-amber-300">
+                          Module 03 · Personalised Memories Ready
+                        </p>
+                        <h3 className="mt-0.5 text-lg font-bold text-white">
+                          Create your instant 3D photo album?
+                        </h3>
+                        <p className="text-xs text-slate-300">
+                          AI matches the occasion template, bokeh background &amp; poetic 2–3 word quotes automatically.
+                        </p>
+                      </div>
+                      {downloadsUnlocked && (
+                        <Button
+                          size="sm"
+                          disabled={downloadingAll}
+                          onClick={() =>
+                            handleDownloadAllZip(matchedGalleryItems, "matched-photos")
+                          }
+                          className="bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                        >
+                          {downloadingAll ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Download className="h-3.5 w-3.5" />
+                          )}
+                          {downloadingAll && downloadProgress
+                            ? `Zipping ${downloadProgress.done}/${downloadProgress.total}...`
+                            : `Download Matched ZIP (${matchedGalleryItems.length})`}
+                        </Button>
+                      )}
+                    </div>
+
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                      <motion.button
+                        whileHover={{ scale: 1.015 }}
+                        whileTap={{ scale: 0.99 }}
+                        type="button"
+                        disabled={buildingGuestAlbum}
+                        onClick={() => handleCreateGuestAlbum("matched")}
+                        className="flex items-center justify-between rounded-2xl border border-amber-400/60 bg-gradient-to-r from-amber-500/25 to-indigo-500/25 px-5 py-3.5 text-left shadow-lg"
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-white">
+                            Only My Matched Photos
+                          </p>
+                          <p className="text-[11px] text-amber-200">
+                            {matchedGalleryItems.length} photo{matchedGalleryItems.length === 1 ? "" : "s"} featuring you
+                          </p>
+                        </div>
+                        {buildingGuestAlbum ? (
+                          <Loader2 className="h-5 w-5 animate-spin text-amber-300" />
+                        ) : (
+                          <BookOpen className="h-5 w-5 text-amber-300" />
+                        )}
+                      </motion.button>
+
+                      <motion.button
+                        whileHover={{ scale: 1.015 }}
+                        whileTap={{ scale: 0.99 }}
+                        type="button"
+                        disabled={buildingGuestAlbum}
+                        onClick={() => handleCreateGuestAlbum("all")}
+                        className="flex items-center justify-between rounded-2xl border border-white/15 bg-white/[0.06] px-5 py-3.5 text-left hover:bg-white/10"
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-white">All Event Photos</p>
+                          <p className="text-[11px] text-slate-300">
+                            Full {galleryItems.length}-photo story album
+                          </p>
+                        </div>
+                        <Sparkles className="h-5 w-5 text-indigo-300" />
+                      </motion.button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Smart Discovery Filter Bar (Modules 01 & 04: All, Family & Group, Best Shots, Favourites) */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] p-1 backdrop-blur-xl">
+                  {(
+                    [
+                      {
+                        id: "all",
+                        label: hasActiveFaceResults
+                          ? `Matched (${matchedGalleryItems.length})`
+                          : `Preview All (${galleryItems.length})`,
+                        icon: Sparkles,
+                      },
+                      { id: "family", label: "Family & Group", icon: Users },
+                      { id: "best", label: "Best Shots", icon: Star },
+                      { id: "favourites", label: `Favourites (${favourites.size})`, icon: Heart },
+                    ] as const
+                  ).map((tab) => {
+                    const active = smartFilter === tab.id;
+                    const Icon = tab.icon;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setSmartFilter(tab.id)}
+                        className={`relative inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                          active ? "text-slate-950" : "text-slate-300 hover:text-white"
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="guest-pillar-pill"
+                            transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                            className="absolute inset-0 rounded-full bg-amber-400 shadow"
+                          />
+                        )}
+                        <Icon className="relative h-3.5 w-3.5" />
+                        <span className="relative">{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex w-full items-center gap-2 sm:w-auto">
+                  <div className="relative flex-1 sm:w-52">
+                    <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                    <Input
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Search scene or tag..."
+                      className="border-white/15 bg-white/[0.06] py-1.5 pl-8 text-xs text-white placeholder-slate-400 focus:border-amber-400"
+                    />
+                  </div>
+                  {preview.access_policy.allow_sharing && (
+                    <button
+                      type="button"
+                      onClick={handleShare}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3 py-2 text-xs font-semibold text-white hover:bg-white/15"
+                    >
+                      {copiedShare ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Share2 className="h-3.5 w-3.5" />}
+                      {copiedShare ? "Copied" : "Share"}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Collection Sub-Chips */}
+              {preview.collections.length > 1 && (
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    onClick={() => setActiveCollection("all")}
+                    className={`rounded-full px-3 py-1 text-[11px] font-medium transition ${
+                      activeCollection === "all"
+                        ? "bg-white/20 text-white"
+                        : "bg-white/[0.04] text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    All Collections
+                  </button>
+                  {preview.collections.map((c) => (
+                    <button
+                      key={c.id}
+                      onClick={() => setActiveCollection(c.id)}
+                      className={`rounded-full px-3 py-1 text-[11px] font-medium transition ${
+                        activeCollection === c.id
+                          ? "bg-white/20 text-white"
+                          : "bg-white/[0.04] text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      {c.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Gallery Grid */}
+              {galleryLoading ? (
+                <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-12 text-center backdrop-blur-xl">
+                  <div className="mx-auto h-7 w-7 animate-spin rounded-full border-2 border-white/15 border-t-amber-400" />
+                  <p className="mt-3 text-xs text-slate-400">Loading published photos...</p>
+                </div>
+              ) : filteredItems.length === 0 ? (
+                <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-12 text-center backdrop-blur-xl">
+                  <FolderOpen className="mx-auto h-9 w-9 text-slate-500" />
+                  <p className="mt-3 text-sm font-bold text-white">
+                    {galleryItems.length === 0
+                      ? "No photos published yet"
+                      : "No photos match this filter"}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-400">
+                    {galleryItems.length === 0
+                      ? "The studio photographer will publish enhanced photos here soon."
+                      : "Try clearing your search or switching filter tabs."}
+                  </p>
+                </div>
+              ) : (
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {filteredItems.map((item, idx) => {
+                    const isFav = favourites.has(item.media_asset_id);
+                    const isReported = reportedIds.has(item.media_asset_id);
+                    const match = faceMatches[item.media_asset_id];
+                    const isBest = (item.quality_score ?? 0) >= 82;
+                    const faceCount = match?.faceCount ?? item.estimated_faces ?? 0;
+
+                    return (
+                      <motion.div
+                        key={item.id}
+                        initial={{ opacity: 0, y: 18, scale: 0.97 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        transition={{
+                          duration: 0.38,
+                          delay: Math.min(idx * 0.04, 0.36),
+                          ease: EASE_LUXURY,
+                        }}
+                        className="group overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] shadow-xl backdrop-blur-xl transition-all hover:border-amber-400/40 hover:shadow-2xl"
+                      >
+                        <div className="relative aspect-[4/3] overflow-hidden bg-black/40">
+                          <img
+                            src={item.thumbnail_url}
+                            alt={item.file_name}
+                            className="h-full w-full object-cover object-top transition-transform duration-700 ease-out group-hover:scale-[1.05]"
+                          />
+                          <div className="absolute left-2.5 top-2.5 flex flex-wrap gap-1.5">
+                            {hasActiveFaceResults && match && (
+                              <span className="rounded-full bg-emerald-500/95 px-2.5 py-0.5 text-[10px] font-bold text-slate-950 shadow">
+                                {match.confidencePercent}% Match
+                              </span>
+                            )}
+                            {isBest && (
+                              <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-400/95 px-2 py-0.5 text-[10px] font-bold text-slate-950 shadow">
+                                <Star className="h-2.5 w-2.5 fill-current" /> Best Shot
+                              </span>
+                            )}
+                            {faceCount >= 2 && (
+                              <span className="inline-flex items-center gap-0.5 rounded-full bg-indigo-500/90 px-2 py-0.5 text-[10px] font-semibold text-white shadow">
+                                <Users className="h-2.5 w-2.5" /> Group
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            onClick={() => toggleFavourite(item.media_asset_id)}
+                            aria-label="Toggle favourite"
+                            className={`absolute right-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-black/55 backdrop-blur transition ${
+                              isFav ? "text-rose-400" : "text-white/80 hover:text-rose-300"
+                            }`}
+                          >
+                            <Heart className={`h-4 w-4 ${isFav ? "fill-current" : ""}`} />
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 p-3">
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-bold text-white">
+                              {item.collection_name} · {item.suggested_scene}
+                            </p>
+                            <p className="truncate text-[10px] text-slate-400">
+                              {item.tags.slice(0, 3).map((t) => `#${t}`).join(" ")}
+                            </p>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {/* Module 02: One-Tap AI Enhance Preview */}
+                            <button
+                              type="button"
+                              onClick={() => openEnhancePreview(item)}
+                              title="One-tap AI enhancement Before/After"
+                              className="inline-flex items-center gap-1 rounded-lg bg-amber-400/15 px-2 py-1 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-400/30 hover:bg-amber-400/25"
+                            >
+                              <Wand2 className="h-3 w-3" /> Enhance
+                            </button>
+
+                            {/* STRICT RULE: Save ONLY unlocked after selfie match */}
+                            {downloadsUnlocked && (item.download_url || item.thumbnail_url) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const a = document.createElement("a");
+                                  a.href = item.download_url || item.thumbnail_url;
+                                  a.download = item.file_name || "photo.jpg";
+                                  document.body.appendChild(a);
+                                  a.click();
+                                  a.remove();
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2 py-1 text-[10px] font-semibold text-emerald-300 ring-1 ring-emerald-400/30 hover:bg-emerald-500/30"
+                              >
+                                <Download className="h-3 w-3" /> Save
+                              </button>
+                            )}
+
+                            <button
+                              onClick={() => handleReportMatch(item)}
+                              disabled={isReported}
+                              title="Report wrong match or request removal"
+                              className={`rounded-lg p-1 ${
+                                isReported
+                                  ? "text-amber-400"
+                                  : "text-slate-500 hover:bg-white/10 hover:text-amber-300"
+                              }`}
+                            >
+                              <Flag className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </motion.div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <button
+                onClick={() => setView("entry")}
+                className="mx-auto block text-xs font-medium text-slate-400 hover:text-white hover:underline"
+              >
+                Back to entry &amp; privacy options
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <p className="mt-10 text-center text-[11px] text-slate-500">
+          Powered by {BRAND.name} · Event-scoped private AI memory platform
         </p>
       </div>
 
-      {/* Live Instant 3D Folding Album Modal for Guest */}
+      {/* MODULE 02: Interactive Before / After One-Tap AI Enhancement Modal */}
+      {enhanceTarget &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[210] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.25, ease: EASE_LUXURY }}
+              className="w-full max-w-3xl overflow-hidden rounded-3xl border border-white/15 bg-[#0C0F18] text-white shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-amber-300">
+                    Module 02 · One-Tap AI Enhancement
+                  </p>
+                  <h3 className="text-base font-bold">
+                    Before &amp; After Natural Enhancement
+                  </h3>
+                </div>
+                <button
+                  onClick={() => setEnhanceTarget(null)}
+                  className="rounded-lg bg-white/10 p-2 text-slate-300 hover:bg-white/20"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="p-5 sm:p-6">
+                {enhancingBusy ? (
+                  <div className="flex h-64 flex-col items-center justify-center gap-3 rounded-2xl bg-black/40">
+                    <Sparkles className="h-8 w-8 animate-pulse text-amber-300" />
+                    <p className="text-xs text-slate-300">
+                      Balancing exposure, clarity &amp; natural skin tones...
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-black shadow-xl">
+                      {/* Enhanced underneath */}
+                      <img
+                        src={enhanceReport?.dataUrl || enhanceTarget.thumbnail_url}
+                        alt="AI Enhanced"
+                        className="h-full w-full object-contain"
+                      />
+                      {/* Original clipped by slider */}
+                      <div
+                        className="absolute inset-0 overflow-hidden"
+                        style={{ clipPath: `inset(0 ${100 - compareSlider}% 0 0)` }}
+                      >
+                        <img
+                          src={enhanceTarget.thumbnail_url}
+                          alt="Original"
+                          className="h-full w-full object-contain"
+                        />
+                      </div>
+                      {/* Divider line */}
+                      <div
+                        className="pointer-events-none absolute inset-y-0 w-0.5 bg-amber-400 shadow"
+                        style={{ left: `${compareSlider}%` }}
+                      />
+                      <span className="absolute left-3 top-3 rounded-full bg-black/70 px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                        Original
+                      </span>
+                      <span className="absolute right-3 top-3 rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-bold text-slate-950">
+                        AI Enhanced
+                      </span>
+                    </div>
+
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex min-w-[200px] flex-1 items-center gap-3">
+                        <span className="text-[11px] text-slate-400">Drag compare:</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={compareSlider}
+                          onChange={(e) => setCompareSlider(Number(e.target.value))}
+                          className="flex-1 accent-amber-400"
+                        />
+                      </div>
+
+                      {downloadsUnlocked && enhanceReport?.dataUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const a = document.createElement("a");
+                            a.href = enhanceReport.dataUrl;
+                            a.download = `enhanced-${enhanceTarget.file_name || "photo.jpg"}`;
+                            document.body.appendChild(a);
+                            a.click();
+                            a.remove();
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                        >
+                          <Download className="h-3.5 w-3.5" /> Save Enhanced
+                        </button>
+                      )}
+                    </div>
+
+                    {enhanceReport?.appliedAdjustments?.length ? (
+                      <p className="mt-2.5 text-[11px] text-emerald-300">
+                        Applied: {enhanceReport.appliedAdjustments.join(" · ")}
+                      </p>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            </motion.div>
+          </div>,
+          document.body
+        )}
+
+      {/* MODULE 03: Live Instant 3D Folding Album Modal for Guest */}
       {guestAlbum &&
         typeof document !== "undefined" &&
         createPortal(
-          <div className="fixed inset-0 z-[200] flex flex-col bg-[#09090b]/96 p-4 backdrop-blur-md sm:p-6">
+          <div className="fixed inset-0 z-[200] flex flex-col bg-[#07090F]/96 p-4 backdrop-blur-xl sm:p-6">
             <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 pb-4 text-white">
               <div>
-                <h3 className="text-base font-bold sm:text-lg">
-                  {guestAlbum.title}
-                </h3>
+                <h3 className="text-base font-bold sm:text-lg">{guestAlbum.title}</h3>
                 <p className="text-xs text-slate-300">
                   {guestAlbumScope === "matched"
-                    ? "Created automatically from your matched photos"
-                    : "Created automatically from all event photos"}{" "}
+                    ? "Personalised from your matched photos"
+                    : "Built from all event photos"}{" "}
                   · {guestAlbum.spreads.length} slide{guestAlbum.spreads.length === 1 ? "" : "s"}
                 </p>
               </div>
@@ -1159,9 +1486,7 @@ export function GuestQrClient() {
                       setExportingGuestPdf(true);
                       try {
                         const pdfMedia: MediaAsset[] = (
-                          guestAlbumScope === "matched"
-                            ? matchedGalleryItems
-                            : galleryItems
+                          guestAlbumScope === "matched" ? matchedGalleryItems : galleryItems
                         ).map((it) => ({
                           id: it.media_asset_id,
                           studio_id: it.studio_id,
@@ -1179,17 +1504,12 @@ export function GuestQrClient() {
                           created_at: it.published_at,
                           updated_at: it.published_at,
                         }));
-                        await exportAlbumToPdf(
-                          guestAlbum,
-                          pdfMedia,
-                          preview.studio_name,
-                          false
-                        );
+                        await exportAlbumToPdf(guestAlbum, pdfMedia, preview.studio_name, false);
                       } finally {
                         setExportingGuestPdf(false);
                       }
                     }}
-                    className="bg-amber-500 text-slate-950 hover:bg-amber-400"
+                    className="bg-amber-400 text-slate-950 hover:bg-amber-300"
                   >
                     {exportingGuestPdf ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />

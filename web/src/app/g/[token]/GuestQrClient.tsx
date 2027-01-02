@@ -200,6 +200,17 @@ export function GuestQrClient() {
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantInput, setAssistantInput] = useState("");
   const [hasSavedAny, setHasSavedAny] = useState(false);
+
+  // Automatic zero-click Memory Showcase previews (built automatically after selfie match!)
+  const [autoBuildingSuite, setAutoBuildingSuite] = useState(false);
+  const [autoSuiteReady, setAutoSuiteReady] = useState(false);
+  const [autoCollageUrl, setAutoCollageUrl] = useState<string | null>(null);
+  const [autoFrameUrl, setAutoFrameUrl] = useState<string | null>(null);
+  const [autoAlbum, setAutoAlbum] = useState<AlbumProject | null>(null);
+  const [autoAlbumViewIdx, setAutoAlbumViewIdx] = useState(0);
+  const [autoReelIdx, setAutoReelIdx] = useState(0);
+  const autoBuildKeyRef = useRef<string>("");
+
   const [assistantMessages, setAssistantMessages] = useState<
     { role: "ai" | "user"; text: string }[]
   >([
@@ -808,12 +819,138 @@ export function GuestQrClient() {
     });
   }, [hasActiveFaceResults, matchedGalleryItems, galleryItems, faceMatches]);
 
+  // AUTOMATIC ZERO-CLICK MEMORY SUITE:
+  // Right after selfie matching finishes, AI automatically creates:
+  //  1) Face-safe Collage PNG   2) Classic Gold Framed Print   3) 3D Folding Album   4) Live Reel
+  useEffect(() => {
+    if (!preview || !hasActiveFaceResults || beautyRankedItems.length === 0) return;
+    const key = beautyRankedItems.map((i) => i.media_asset_id).join("|");
+    if (autoBuildKeyRef.current === key) return;
+    autoBuildKeyRef.current = key;
+
+    let cancelled = false;
+    (async () => {
+      setAutoBuildingSuite(true);
+      setAutoSuiteReady(false);
+      try {
+        const urls = beautyRankedItems
+          .slice(0, 6)
+          .map((it) => it.thumbnail_url || it.download_url)
+          .filter((u): u is string => Boolean(u));
+        const quote = generateSlideQuote(preview.event_name, "Special Events", 0, 1);
+
+        // 1. Auto-create face-safe Collage PNG
+        const collagePromise =
+          urls.length > 0
+            ? renderCollageDataUrl({
+                imageUrls: urls,
+                layout: urls.length >= 4 ? "grid_2x2" : "strip_3",
+                theme: "ivory",
+                title: preview.event_name,
+                quote,
+              })
+            : Promise.resolve("");
+
+        // 2. Auto-create Classic Gold Framed Hero Print
+        const heroUrl = urls[0];
+        const framePromise = heroUrl
+          ? renderFramedPhotoDataUrl({
+              imageUrl: heroUrl,
+              frameId: "classic_gold",
+              matWidthPx: 72,
+              title: preview.event_name,
+              quote: generateSlideQuote(preview.event_name, "Special Events", 1, 2),
+            })
+          : Promise.resolve("");
+
+        // 3. Auto-create Personalised 3D Folding Album
+        const pseudoEvent: EventRecord = {
+          id: preview.event_id,
+          studio_id: preview.studio_id,
+          name: preview.event_name,
+          event_type: preview.event_type,
+          event_date: preview.event_date,
+          venue: preview.venue,
+          client_name: preview.event_name,
+          status: "gallery_published",
+          collections: preview.collections,
+          assigned_members: [],
+          assigned_user_ids: [],
+          media_count: beautyRankedItems.length,
+          storage_bytes_used: 0,
+          created_by_user_id: "guest",
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        };
+        const pseudoMedia: MediaAsset[] = beautyRankedItems.map((it) => ({
+          id: it.media_asset_id,
+          studio_id: it.studio_id,
+          event_id: it.event_id,
+          collection_id: it.collection_id,
+          file_name: it.file_name,
+          content_type: "image/jpeg",
+          size_bytes: 0,
+          storage_path: "",
+          download_url: it.download_url,
+          thumbnail_url: it.thumbnail_url,
+          status: "ready",
+          uploaded_by_user_id: "guest",
+          uploaded_by_name: preview.studio_name,
+          created_at: it.published_at,
+          updated_at: it.published_at,
+        }));
+        const match = classifyEventCategory(pseudoEvent, pseudoMedia.length, []);
+        const bestTplId = match.templates[0]?.template.id ?? "wed_royal_maroon";
+        const mood = await analyzeSelectedPhotosMood(pseudoMedia);
+        const topStyle =
+          matchBestStylesForPhotos(mood, match.category, 1)[0]?.style.id ?? "ps_bokeh_blend";
+        const draft = generateAlbumDraft({
+          studioId: preview.studio_id,
+          event: pseudoEvent,
+          media: pseudoMedia,
+          aiResults: [],
+          templateId: bestTplId,
+          albumSize: "12x24",
+          pacingMode: "auto",
+          createdByUserId: "guest",
+        });
+
+        const [collageUrl, frameUrl] = await Promise.all([collagePromise, framePromise]);
+        if (!cancelled) {
+          if (collageUrl) setAutoCollageUrl(collageUrl);
+          if (frameUrl) setAutoFrameUrl(frameUrl);
+          setAutoAlbum({
+            ...draft,
+            spreads: draft.spreads.map((sp) => ({ ...sp, art_style: topStyle })),
+          });
+          setAutoAlbumViewIdx(0);
+          setAutoSuiteReady(true);
+        }
+      } finally {
+        if (!cancelled) setAutoBuildingSuite(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [preview, hasActiveFaceResults, beautyRankedItems]);
+
+  // Smooth auto-play for inline Cinematic Memory Reel preview
+  useEffect(() => {
+    if (!autoSuiteReady || beautyRankedItems.length <= 1) return;
+    const t = window.setInterval(() => {
+      setAutoReelIdx((prev) => (prev + 1) % Math.min(8, beautyRankedItems.length));
+    }, 2800);
+    return () => window.clearInterval(t);
+  }, [autoSuiteReady, beautyRankedItems.length]);
+
   // Dynamic 6-Step Progress Indicator (advances smoothly through Enhance -> Create -> Save!)
   const activeStep = hasSavedAny
     ? 6
-    : guestAlbum || collageOpen || videoOpen || frameTarget
+    : autoSuiteReady || guestAlbum || collageOpen || videoOpen || frameTarget
     ? 5
-    : enhanceTarget
+    : autoBuildingSuite || enhanceTarget
     ? 4
     : hasActiveFaceResults
     ? 3
@@ -1402,28 +1539,37 @@ export function GuestQrClient() {
                 )}
               </AnimatePresence>
 
-              {/* MODULE 03 · PERSONALISED 3D ALBUM CREATOR (auto-revealed after selfie match!) */}
+              {/* AUTOMATED MEMORY SHOWCASE — Zero extra clicks! Ready Album, Collage, Frame & Reel appear automatically! */}
               <AnimatePresence>
                 {hasActiveFaceResults && matchedGalleryItems.length > 0 && (
-                  <motion.div
+                  <motion.section
                     id="personalised-memories-hub"
-                    initial={{ opacity: 0, y: 18, scale: 0.98 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0 }}
-                    transition={{ duration: 0.45, ease: EASE_LUXURY }}
-                    className="rounded-3xl border border-amber-400/40 bg-gradient-to-br from-amber-500/15 via-slate-950/90 to-indigo-950/90 p-5 shadow-2xl backdrop-blur-2xl"
+                    transition={{ duration: 0.55, ease: EASE_LUXURY }}
+                    className="space-y-6"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-amber-300">
-                          Module 02 &amp; 03 · All AI Memory Tools Unlocked
-                        </p>
-                        <h3 className="mt-0.5 text-lg font-bold text-white">
-                          Create, enhance &amp; download your memories
-                        </h3>
-                        <p className="text-xs text-slate-300">
-                          Choose any studio tool below — all downloads (PDF, PNG &amp; WebM video) are unlocked.
-                        </p>
+                    {/* Slim Auto-Ready Status Header */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/30 bg-gradient-to-r from-emerald-500/15 via-slate-950/90 to-indigo-950/80 px-5 py-3.5 shadow-xl backdrop-blur-2xl">
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-400/20 text-emerald-300">
+                          {autoBuildingSuite ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Sparkles className="h-4 w-4" />
+                          )}
+                        </span>
+                        <div>
+                          <p className="text-sm font-bold text-white">
+                            {autoBuildingSuite
+                              ? "AI is automatically creating your album, collage, frame & reel..."
+                              : "All your memories are ready automatically"}
+                          </p>
+                          <p className="text-[11px] text-slate-300">
+                            Scroll down to enjoy your 3D album, collage, framed print &amp; highlight reel — no manual steps needed.
+                          </p>
+                        </div>
                       </div>
                       {downloadsUnlocked && (
                         <Button
@@ -1441,124 +1587,286 @@ export function GuestQrClient() {
                           )}
                           {downloadingAll && downloadProgress
                             ? `Zipping ${downloadProgress.done}/${downloadProgress.total}...`
-                            : `Download Matched ZIP (${matchedGalleryItems.length})`}
+                            : `Download All (${matchedGalleryItems.length})`}
                         </Button>
                       )}
                     </div>
 
-                    <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      <motion.button
-                        whileHover={{ scale: 1.015 }}
-                        whileTap={{ scale: 0.99 }}
-                        type="button"
-                        disabled={buildingGuestAlbum}
-                        onClick={() => handleCreateGuestAlbum("matched")}
-                        className="flex items-center justify-between rounded-2xl border border-amber-400/60 bg-gradient-to-r from-amber-500/25 to-indigo-500/25 px-5 py-3.5 text-left shadow-lg"
+                    {/* Auto-Generated Collage & Framed Print Side-by-Side Showcase */}
+                    {(autoCollageUrl || autoFrameUrl) && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 24 }}
+                        whileInView={{ opacity: 1, y: 0 }}
+                        viewport={{ once: true, amount: 0.15 }}
+                        transition={{ duration: 0.55, ease: EASE_LUXURY }}
+                        className="grid gap-5 lg:grid-cols-2"
                       >
-                        <div>
-                          <p className="text-sm font-bold text-white">
-                            Matched 3D Album
-                          </p>
-                          <p className="text-[11px] text-amber-200">
-                            {matchedGalleryItems.length} photo{matchedGalleryItems.length === 1 ? "" : "s"} · Export PDF
-                          </p>
-                        </div>
-                        {buildingGuestAlbum ? (
-                          <Loader2 className="h-5 w-5 animate-spin text-amber-300" />
-                        ) : (
-                          <BookOpen className="h-5 w-5 text-amber-300" />
+                        {autoCollageUrl && (
+                          <div className="overflow-hidden rounded-3xl border border-white/10 bg-white/[0.04] p-4 shadow-2xl backdrop-blur-xl">
+                            <div className="mb-3 flex items-center justify-between gap-2">
+                              <div>
+                                <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-emerald-300">
+                                  Auto-Created Collage
+                                </p>
+                                <h4 className="text-sm font-bold text-white">Face-Safe Highlight Grid</h4>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={openCollageMaker}
+                                  className="rounded-lg bg-white/10 px-2.5 py-1 text-[10px] font-semibold text-slate-200 hover:bg-white/20"
+                                >
+                                  Customize
+                                </button>
+                                {downloadsUnlocked && (
+                                  <a
+                                    href={autoCollageUrl}
+                                    download={`${preview.event_name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-collage.png`}
+                                    onClick={() => setHasSavedAny(true)}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1 text-[10px] font-bold text-slate-950 hover:bg-emerald-400"
+                                  >
+                                    <Download className="h-3 w-3" /> Save
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                            <img
+                              src={autoCollageUrl}
+                              alt="Auto-created Collage"
+                              className="aspect-[16/11] w-full rounded-2xl object-contain bg-black/30 shadow-lg"
+                            />
+                          </div>
                         )}
-                      </motion.button>
 
-                      <motion.button
-                        whileHover={{ scale: 1.015 }}
-                        whileTap={{ scale: 0.99 }}
-                        type="button"
-                        disabled={buildingGuestAlbum}
-                        onClick={() => handleCreateGuestAlbum("all")}
-                        className="flex items-center justify-between rounded-2xl border border-white/15 bg-white/[0.06] px-5 py-3.5 text-left hover:bg-white/10"
-                      >
-                        <div>
-                          <p className="text-sm font-bold text-white">Full Event Album</p>
-                          <p className="text-[11px] text-slate-300">
-                            All {galleryItems.length} photos · Export PDF
-                          </p>
-                        </div>
-                        <Sparkles className="h-5 w-5 text-indigo-300" />
-                      </motion.button>
+                        {autoFrameUrl && (
+                          <div className="overflow-hidden rounded-3xl border border-white/10 bg-white/[0.04] p-4 shadow-2xl backdrop-blur-xl">
+                            <div className="mb-3 flex items-center justify-between gap-2">
+                              <div>
+                                <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-amber-300">
+                                  Auto-Created Print Frame
+                                </p>
+                                <h4 className="text-sm font-bold text-white">Classic Gold Wall Art</h4>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openFrameDesigner()}
+                                  className="rounded-lg bg-white/10 px-2.5 py-1 text-[10px] font-semibold text-slate-200 hover:bg-white/20"
+                                >
+                                  Change Photo
+                                </button>
+                                {downloadsUnlocked && (
+                                  <a
+                                    href={autoFrameUrl}
+                                    download={`${preview.event_name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-frame.png`}
+                                    onClick={() => setHasSavedAny(true)}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-amber-400 px-2.5 py-1 text-[10px] font-bold text-slate-950 hover:bg-amber-300"
+                                  >
+                                    <Download className="h-3 w-3" /> Save
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex aspect-[16/11] w-full items-center justify-center overflow-hidden rounded-2xl bg-black/35 p-3">
+                              <img
+                                src={autoFrameUrl}
+                                alt="Auto-created Framed Print"
+                                className="max-h-full w-auto rounded object-contain shadow-2xl"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </motion.div>
+                    )}
 
-                      <motion.button
-                        whileHover={{ scale: 1.015 }}
-                        whileTap={{ scale: 0.99 }}
-                        type="button"
-                        onClick={openCollageMaker}
-                        className="flex items-center justify-between rounded-2xl border border-emerald-400/40 bg-emerald-500/10 px-5 py-3.5 text-left hover:bg-emerald-500/20"
+                    {/* Auto-Created Inline 3D Folding Album */}
+                    {autoAlbum && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 24 }}
+                        whileInView={{ opacity: 1, y: 0 }}
+                        viewport={{ once: true, amount: 0.12 }}
+                        transition={{ duration: 0.55, ease: EASE_LUXURY }}
+                        className="overflow-hidden rounded-3xl border border-amber-400/30 bg-white/[0.04] p-4 shadow-2xl backdrop-blur-xl sm:p-5"
                       >
-                        <div>
-                          <p className="text-sm font-bold text-white">Instant Collage</p>
-                          <p className="text-[11px] text-emerald-200">
-                            4 grid styles · Download PNG
-                          </p>
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-amber-300">
+                              Auto-Created 3D Hardcover Album
+                            </p>
+                            <h4 className="text-base font-bold text-white">{autoAlbum.title}</h4>
+                          </div>
+                          {downloadsUnlocked && (
+                            <Button
+                              size="sm"
+                              disabled={exportingGuestPdf}
+                              onClick={async () => {
+                                setExportingGuestPdf(true);
+                                try {
+                                  const pdfMedia: MediaAsset[] = beautyRankedItems.map((it) => ({
+                                    id: it.media_asset_id,
+                                    studio_id: it.studio_id,
+                                    event_id: it.event_id,
+                                    collection_id: it.collection_id,
+                                    file_name: it.file_name,
+                                    content_type: "image/jpeg",
+                                    size_bytes: 0,
+                                    storage_path: "",
+                                    download_url: it.download_url,
+                                    thumbnail_url: it.thumbnail_url,
+                                    status: "ready",
+                                    uploaded_by_user_id: "guest",
+                                    uploaded_by_name: preview.studio_name,
+                                    created_at: it.published_at,
+                                    updated_at: it.published_at,
+                                  }));
+                                  await exportAlbumToPdf(autoAlbum, pdfMedia, preview.studio_name, false);
+                                  setHasSavedAny(true);
+                                } finally {
+                                  setExportingGuestPdf(false);
+                                }
+                              }}
+                              className="bg-amber-400 text-slate-950 hover:bg-amber-300"
+                            >
+                              {exportingGuestPdf ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Download className="h-3.5 w-3.5" />
+                              )}
+                              {exportingGuestPdf ? "Building PDF..." : "Download PDF"}
+                            </Button>
+                          )}
                         </div>
-                        <LayoutGrid className="h-5 w-5 text-emerald-300" />
-                      </motion.button>
 
-                      <motion.button
-                        whileHover={{ scale: 1.015 }}
-                        whileTap={{ scale: 0.99 }}
-                        type="button"
-                        onClick={() => {
-                          setVideoBlobUrl(null);
-                          setVideoSlideIdx(0);
-                          setVideoOpen(true);
-                        }}
-                        className="flex items-center justify-between rounded-2xl border border-indigo-400/45 bg-indigo-500/15 px-5 py-3.5 text-left hover:bg-indigo-500/25"
-                      >
-                        <div>
-                          <p className="text-sm font-bold text-white">Cinematic Video</p>
-                          <p className="text-[11px] text-indigo-200">
-                            Highlight reel · Download WebM
-                          </p>
-                        </div>
-                        <Film className="h-5 w-5 text-indigo-300" />
-                      </motion.button>
+                        <FlipBookAlbumViewer
+                          album={autoAlbum}
+                          event={{
+                            id: preview.event_id,
+                            studio_id: preview.studio_id,
+                            name: preview.event_name,
+                            event_type: preview.event_type,
+                            event_date: preview.event_date,
+                            venue: preview.venue,
+                            client_name: preview.event_name,
+                            status: "gallery_published",
+                            collections: preview.collections,
+                            assigned_members: [],
+                            assigned_user_ids: [],
+                            media_count: beautyRankedItems.length,
+                            storage_bytes_used: 0,
+                            created_by_user_id: "guest",
+                            created_at: new Date().toISOString(),
+                            updated_at: new Date().toISOString(),
+                          }}
+                          studioName={preview.studio_name}
+                          media={beautyRankedItems.map((it) => ({
+                            id: it.media_asset_id,
+                            studio_id: it.studio_id,
+                            event_id: it.event_id,
+                            collection_id: it.collection_id,
+                            file_name: it.file_name,
+                            content_type: "image/jpeg",
+                            size_bytes: 0,
+                            storage_path: "",
+                            download_url: it.download_url,
+                            thumbnail_url: it.thumbnail_url,
+                            status: "ready",
+                            uploaded_by_user_id: "guest",
+                            uploaded_by_name: preview.studio_name,
+                            created_at: it.published_at,
+                            updated_at: it.published_at,
+                          }))}
+                          mediaById={
+                            new Map(
+                              beautyRankedItems.map((it) => [
+                                it.media_asset_id,
+                                {
+                                  id: it.media_asset_id,
+                                  studio_id: it.studio_id,
+                                  event_id: it.event_id,
+                                  collection_id: it.collection_id,
+                                  file_name: it.file_name,
+                                  content_type: "image/jpeg",
+                                  size_bytes: 0,
+                                  storage_path: "",
+                                  download_url: it.download_url,
+                                  thumbnail_url: it.thumbnail_url,
+                                  status: "ready",
+                                  uploaded_by_user_id: "guest",
+                                  uploaded_by_name: preview.studio_name,
+                                  created_at: it.published_at,
+                                  updated_at: it.published_at,
+                                },
+                              ])
+                            )
+                          }
+                          viewIndex={autoAlbumViewIdx}
+                          onViewIndexChange={setAutoAlbumViewIdx}
+                          showBleedGuides={false}
+                        />
+                      </motion.div>
+                    )}
 
-                      <motion.button
-                        whileHover={{ scale: 1.015 }}
-                        whileTap={{ scale: 0.99 }}
-                        type="button"
-                        onClick={() => {
-                          const target = beautyRankedItems[0] ?? galleryItems[0];
-                          if (target) openEnhancePreview(target);
-                        }}
-                        className="flex items-center justify-between rounded-2xl border border-fuchsia-400/40 bg-fuchsia-500/10 px-5 py-3.5 text-left hover:bg-fuchsia-500/20"
+                    {/* Auto-Playing Cinematic Memory Reel Card */}
+                    {beautyRankedItems.length > 0 && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 24 }}
+                        whileInView={{ opacity: 1, y: 0 }}
+                        viewport={{ once: true, amount: 0.15 }}
+                        transition={{ duration: 0.55, ease: EASE_LUXURY }}
+                        className="overflow-hidden rounded-3xl border border-indigo-400/25 bg-white/[0.04] p-4 shadow-2xl backdrop-blur-xl sm:p-5"
                       >
-                        <div>
-                          <p className="text-sm font-bold text-white">AI Style Transform</p>
-                          <p className="text-[11px] text-fuchsia-200">
-                            6 art styles &amp; mood · Save
-                          </p>
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-indigo-300">
+                              Auto-Playing Cinematic Reel
+                            </p>
+                            <h4 className="text-base font-bold text-white">{preview.event_name} Highlights</h4>
+                          </div>
+                          {downloadsUnlocked && (
+                            <Button
+                              size="sm"
+                              onClick={() => {
+                                setVideoBlobUrl(null);
+                                setVideoSlideIdx(0);
+                                setVideoOpen(true);
+                              }}
+                              className="bg-indigo-500 text-white hover:bg-indigo-400"
+                            >
+                              <Film className="h-3.5 w-3.5" /> Export Video (.webm)
+                            </Button>
+                          )}
                         </div>
-                        <Wand2 className="h-5 w-5 text-fuchsia-300" />
-                      </motion.button>
-
-                      <motion.button
-                        whileHover={{ scale: 1.015 }}
-                        whileTap={{ scale: 0.99 }}
-                        type="button"
-                        onClick={() => openFrameDesigner()}
-                        className="flex items-center justify-between rounded-2xl border border-amber-300/45 bg-amber-500/10 px-5 py-3.5 text-left hover:bg-amber-500/20"
-                      >
-                        <div>
-                          <p className="text-sm font-bold text-white">Photo Frame Designer</p>
-                          <p className="text-[11px] text-amber-200">
-                            5 print frames · Download PNG
-                          </p>
+                        <div className="relative aspect-[21/9] w-full overflow-hidden rounded-2xl bg-black">
+                          {(() => {
+                            const slide = beautyRankedItems[autoReelIdx % beautyRankedItems.length];
+                            return (
+                              <>
+                                <img
+                                  src={slide.thumbnail_url}
+                                  alt=""
+                                  className="absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-xl"
+                                />
+                                <motion.img
+                                  key={slide.id}
+                                  src={slide.thumbnail_url}
+                                  alt={slide.file_name}
+                                  initial={{ opacity: 0, scale: 0.96 }}
+                                  animate={{ opacity: 1, scale: 1.03 }}
+                                  transition={{ duration: 2.4, ease: "easeOut" }}
+                                  className="relative h-full w-full object-contain p-3"
+                                />
+                                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-3 text-center">
+                                  <p className="text-xs italic text-amber-300">
+                                    &ldquo;{generateSlideQuote(preview.event_name, "Special Events", autoReelIdx, 1)}&rdquo;
+                                  </p>
+                                </div>
+                              </>
+                            );
+                          })()}
                         </div>
-                        <Frame className="h-5 w-5 text-amber-300" />
-                      </motion.button>
-                    </div>
-                  </motion.div>
+                      </motion.div>
+                    )}
+                  </motion.section>
                 )}
               </AnimatePresence>
 

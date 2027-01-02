@@ -8,10 +8,12 @@ import {
   BookOpen,
   Camera,
   Check,
+  Clock,
   Download,
   Flag,
   FolderOpen,
   Heart,
+  LayoutGrid,
   Loader2,
   Lock,
   Plus,
@@ -38,9 +40,20 @@ import {
 } from "@/lib/ai/face-recognition";
 import { autoEnhanceImageDataUrl, type EnhancementReport } from "@/lib/ai/enhance";
 import {
+  BACKGROUND_ENHANCE_MODES,
+  COLLAGE_LAYOUTS,
+  COLLAGE_THEMES,
+  applyBackgroundEnhanceMode,
+  renderCollageDataUrl,
+  type BackgroundEnhanceMode,
+  type CollageLayoutId,
+  type CollageThemeId,
+} from "@/lib/ai/collage";
+import {
   classifyEventCategory,
   exportAlbumToPdf,
   generateAlbumDraft,
+  generateSlideQuote,
 } from "@/lib/album/engine";
 import {
   analyzeSelectedPhotosMood,
@@ -58,7 +71,16 @@ import { formatDate, generateId } from "@/lib/utils";
 import { Button, Input } from "@/components/ui/primitives";
 
 type GuestView = "entry" | "gallery";
-type SmartFilter = "all" | "family" | "best" | "favourites";
+type SmartFilter = "all" | "family" | "best" | "special" | "favourites";
+type DisplayLayout = "grid" | "timeline";
+
+const NL_SEARCH_SUGGESTIONS = [
+  "family group",
+  "best shots",
+  "portraits",
+  "night lights",
+  "favourites",
+];
 
 interface SavedSelfie {
   id: string;
@@ -113,8 +135,9 @@ export function GuestQrClient() {
   const descriptorsCacheRef = useRef<Map<string, Float32Array[]>>(new Map());
   const [submitting, setSubmitting] = useState(false);
 
-  // Discover & smart filter state (Modules 01 & 04 P1)
+  // Discover & smart filter state (Modules 01 & 04 P1/P2)
   const [smartFilter, setSmartFilter] = useState<SmartFilter>("all");
+  const [displayLayout, setDisplayLayout] = useState<DisplayLayout>("grid");
   const [activeCollection, setActiveCollection] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [favourites, setFavourites] = useState<Set<string>>(new Set());
@@ -128,11 +151,20 @@ export function GuestQrClient() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Module 02 P1: One-Tap Enhancement Before/After Modal
+  // Module 02 P1/P2: One-Tap Enhancement + Background Enhancement Before/After Modal
   const [enhanceTarget, setEnhanceTarget] = useState<PublishedGalleryItem | null>(null);
   const [enhancingBusy, setEnhancingBusy] = useState(false);
+  const [enhanceMode, setEnhanceMode] = useState<BackgroundEnhanceMode>("natural");
   const [enhanceReport, setEnhanceReport] = useState<EnhancementReport | null>(null);
+  const [enhancedPreviewUrl, setEnhancedPreviewUrl] = useState<string | null>(null);
   const [compareSlider, setCompareSlider] = useState(50);
+
+  // Module 03 P2: Instant Photo Collage Modal
+  const [collageOpen, setCollageOpen] = useState(false);
+  const [collageLayout, setCollageLayout] = useState<CollageLayoutId>("grid_2x2");
+  const [collageTheme, setCollageTheme] = useState<CollageThemeId>("obsidian");
+  const [collagePreviewUrl, setCollagePreviewUrl] = useState<string | null>(null);
+  const [collageBusy, setCollageBusy] = useState(false);
 
   // Module 03 P1: Personalised 3D Folding Album Modal
   const [guestAlbum, setGuestAlbum] = useState<AlbumProject | null>(null);
@@ -471,18 +503,78 @@ export function GuestQrClient() {
     }
   };
 
-  // Module 02: Open live Before/After AI Enhancement preview
+  // Module 02 (P1/P2): Open live Before/After AI Enhancement + Background Enhancement preview
   const openEnhancePreview = async (item: PublishedGalleryItem) => {
     setEnhanceTarget(item);
     setEnhanceReport(null);
+    setEnhancedPreviewUrl(null);
+    setEnhanceMode("natural");
     setCompareSlider(50);
     setEnhancingBusy(true);
     try {
       const report = await autoEnhanceImageDataUrl(item.thumbnail_url || item.download_url || "");
       setEnhanceReport(report);
+      setEnhancedPreviewUrl(report.dataUrl);
     } finally {
       setEnhancingBusy(false);
     }
+  };
+
+  const handleSelectEnhanceMode = async (mode: BackgroundEnhanceMode) => {
+    if (!enhanceTarget) return;
+    setEnhanceMode(mode);
+    setEnhancingBusy(true);
+    try {
+      const baseSrc =
+        mode === "natural"
+          ? enhanceReport?.dataUrl || enhanceTarget.thumbnail_url
+          : enhanceTarget.thumbnail_url || enhanceTarget.download_url;
+      if (!baseSrc) return;
+      if (mode === "natural" && enhanceReport?.dataUrl) {
+        setEnhancedPreviewUrl(enhanceReport.dataUrl);
+      } else {
+        const styled = await applyBackgroundEnhanceMode(baseSrc, mode);
+        setEnhancedPreviewUrl(styled);
+      }
+    } finally {
+      setEnhancingBusy(false);
+    }
+  };
+
+  // Module 03 (P2): Build Instant Photo Collage PNG
+  const rebuildCollagePreview = async (
+    layout: CollageLayoutId,
+    theme: CollageThemeId
+  ) => {
+    if (!preview) return;
+    const source = hasActiveFaceResults && matchedGalleryItems.length > 0
+      ? matchedGalleryItems
+      : galleryItems;
+    const urls = source
+      .slice(0, 6)
+      .map((it) => it.thumbnail_url || it.download_url)
+      .filter((u): u is string => Boolean(u));
+    if (urls.length === 0) return;
+
+    setCollageBusy(true);
+    try {
+      const quote = generateSlideQuote(preview.event_name, "Special Events", 0, 1);
+      const dataUrl = await renderCollageDataUrl({
+        imageUrls: urls,
+        layout,
+        theme,
+        title: preview.event_name,
+        quote,
+      });
+      setCollagePreviewUrl(dataUrl);
+    } finally {
+      setCollageBusy(false);
+    }
+  };
+
+  const openCollageMaker = () => {
+    setCollageOpen(true);
+    rebuildCollagePreview(collageLayout, collageTheme);
   };
 
   const hasActiveFaceResults =
@@ -597,6 +689,26 @@ export function GuestQrClient() {
     }
   };
 
+  // Feature #16: AI Photo Recommendations (top 4 hero shots ranked by match + quality + group)
+  const recommendedItems = useMemo(() => {
+    const base = hasActiveFaceResults ? matchedGalleryItems : galleryItems;
+    if (base.length < 3) return [];
+    return [...base]
+      .sort((a, b) => {
+        const scoreA =
+          (faceMatches[a.media_asset_id]?.confidencePercent ?? 60) * 0.5 +
+          (a.quality_score ?? 75) * 0.4 +
+          ((faceMatches[a.media_asset_id]?.faceCount ?? a.estimated_faces ?? 0) >= 2 ? 8 : 0);
+        const scoreB =
+          (faceMatches[b.media_asset_id]?.confidencePercent ?? 60) * 0.5 +
+          (b.quality_score ?? 75) * 0.4 +
+          ((faceMatches[b.media_asset_id]?.faceCount ?? b.estimated_faces ?? 0) >= 2 ? 8 : 0);
+        return scoreB - scoreA;
+      })
+      .slice(0, 4);
+  }, [hasActiveFaceResults, matchedGalleryItems, galleryItems, faceMatches]);
+
+  // Feature #3: Natural Language Search parser
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     const base = hasActiveFaceResults ? matchedGalleryItems : galleryItems;
@@ -607,17 +719,38 @@ export function GuestQrClient() {
       if (smartFilter === "favourites" && !favourites.has(item.media_asset_id)) {
         return false;
       }
-      if (smartFilter === "family") {
-        const faces = faceMatches[item.media_asset_id]?.faceCount ?? item.estimated_faces ?? 0;
-        const multiHit = (matchedSelfieCounts[item.media_asset_id] ?? 0) >= 2;
-        if (faces < 2 && !multiHit) return false;
-      }
-      if (smartFilter === "best" && (item.quality_score ?? 0) < 78) {
+      const faces = faceMatches[item.media_asset_id]?.faceCount ?? item.estimated_faces ?? 0;
+      const multiHit = (matchedSelfieCounts[item.media_asset_id] ?? 0) >= 2;
+      const matchScore = faceMatches[item.media_asset_id]?.confidencePercent ?? 0;
+
+      if (smartFilter === "family" && faces < 2 && !multiHit) return false;
+      if (smartFilter === "best" && (item.quality_score ?? 0) < 78) return false;
+      if (
+        smartFilter === "special" &&
+        !((item.quality_score ?? 0) >= 80 || matchScore >= 65 || (faces >= 2 && (item.quality_score ?? 0) >= 75))
+      ) {
         return false;
       }
+
       if (q) {
-        const hay = `${item.file_name} ${item.collection_name} ${item.suggested_scene} ${item.tags.join(" ")}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        const tagText = `${item.file_name} ${item.collection_name} ${item.suggested_scene} ${item.tags.join(" ")}`.toLowerCase();
+        // Intent-aware Natural Language matching
+        if ((q.includes("family") || q.includes("group")) && (faces >= 2 || multiHit || tagText.includes("family") || tagText.includes("group"))) {
+          return true;
+        }
+        if ((q.includes("best") || q.includes("smile") || q.includes("sharp")) && (item.quality_score ?? 0) >= 78) {
+          return true;
+        }
+        if ((q.includes("fav") || q.includes("heart") || q.includes("liked")) && favourites.has(item.media_asset_id)) {
+          return true;
+        }
+        if ((q.includes("night") || q.includes("light") || q.includes("moody") || q.includes("dark")) && (tagText.includes("moody") || tagText.includes("reception") || tagText.includes("night"))) {
+          return true;
+        }
+        if (q.includes("portrait") && (tagText.includes("portrait") || faces === 1)) {
+          return true;
+        }
+        if (!tagText.includes(q)) return false;
       }
       return true;
     });
@@ -632,6 +765,18 @@ export function GuestQrClient() {
     matchedSelfieCounts,
     search,
   ]);
+
+  // Feature #4: AI Memory Timeline groups (ordered chronologically by collection / timestamp)
+  const timelineGroups = useMemo(() => {
+    const groups = new Map<string, PublishedGalleryItem[]>();
+    for (const item of filteredItems) {
+      const key = item.collection_name || item.suggested_scene || "Highlights";
+      const list = groups.get(key) ?? [];
+      list.push(item);
+      groups.set(key, list);
+    }
+    return Array.from(groups.entries()).map(([label, items]) => ({ label, items }));
+  }, [filteredItems]);
 
   if (loading) {
     return (
@@ -687,7 +832,7 @@ export function GuestQrClient() {
 
       <div
         className={`relative z-10 mx-auto px-4 py-8 sm:py-10 ${
-          view === "gallery" ? "max-w-6xl" : "max-w-lg"
+          view === "gallery" ? "max-w-6xl" : "max-w-3xl"
         }`}
       >
         {/* Grand Studio Hero Header */}
@@ -803,7 +948,7 @@ export function GuestQrClient() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -16 }}
               transition={{ duration: 0.45, ease: EASE_LUXURY }}
-              className="mt-7 rounded-3xl border border-white/15 bg-white/[0.05] p-6 shadow-2xl backdrop-blur-2xl sm:p-7"
+              className="mx-auto mt-7 max-w-lg rounded-3xl border border-white/15 bg-white/[0.05] p-6 shadow-2xl backdrop-blur-2xl sm:p-7"
             >
               <div className="text-center">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/20 px-3 py-1 text-[11px] font-semibold text-indigo-300 ring-1 ring-indigo-400/30">
@@ -1061,7 +1206,7 @@ export function GuestQrClient() {
                       )}
                     </div>
 
-                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <div className="mt-4 grid gap-3 sm:grid-cols-3">
                       <motion.button
                         whileHover={{ scale: 1.015 }}
                         whileTap={{ scale: 0.99 }}
@@ -1072,7 +1217,7 @@ export function GuestQrClient() {
                       >
                         <div>
                           <p className="text-sm font-bold text-white">
-                            Only My Matched Photos
+                            Matched 3D Album
                           </p>
                           <p className="text-[11px] text-amber-200">
                             {matchedGalleryItems.length} photo{matchedGalleryItems.length === 1 ? "" : "s"} featuring you
@@ -1094,32 +1239,88 @@ export function GuestQrClient() {
                         className="flex items-center justify-between rounded-2xl border border-white/15 bg-white/[0.06] px-5 py-3.5 text-left hover:bg-white/10"
                       >
                         <div>
-                          <p className="text-sm font-bold text-white">All Event Photos</p>
+                          <p className="text-sm font-bold text-white">Full Event Album</p>
                           <p className="text-[11px] text-slate-300">
-                            Full {galleryItems.length}-photo story album
+                            All {galleryItems.length} event photos
                           </p>
                         </div>
                         <Sparkles className="h-5 w-5 text-indigo-300" />
+                      </motion.button>
+
+                      <motion.button
+                        whileHover={{ scale: 1.015 }}
+                        whileTap={{ scale: 0.99 }}
+                        type="button"
+                        onClick={openCollageMaker}
+                        className="flex items-center justify-between rounded-2xl border border-emerald-400/40 bg-emerald-500/10 px-5 py-3.5 text-left hover:bg-emerald-500/20"
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-white">Instant Collage</p>
+                          <p className="text-[11px] text-emerald-200">
+                            4 grid styles · PNG ready
+                          </p>
+                        </div>
+                        <LayoutGrid className="h-5 w-5 text-emerald-300" />
                       </motion.button>
                     </div>
                   </motion.div>
                 )}
               </AnimatePresence>
 
-              {/* Smart Discovery Filter Bar (Modules 01 & 04: All, Family & Group, Best Shots, Favourites) */}
+              {/* Feature #16: AI Photo Recommendations Strip */}
+              {recommendedItems.length >= 3 && (
+                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 backdrop-blur-xl">
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-amber-300">
+                      <Star className="h-3.5 w-3.5 fill-current" /> AI Picks For You
+                    </span>
+                    <button
+                      type="button"
+                      onClick={openCollageMaker}
+                      className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-white/20"
+                    >
+                      <LayoutGrid className="h-3 w-3" /> Make Collage
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    {recommendedItems.map((it) => (
+                      <button
+                        key={`rec-${it.id}`}
+                        type="button"
+                        onClick={() => openEnhancePreview(it)}
+                        className="group relative aspect-[4/3] overflow-hidden rounded-xl border border-white/10 bg-black/40 text-left transition hover:border-amber-400/60"
+                      >
+                        <img
+                          src={it.thumbnail_url}
+                          alt={it.file_name}
+                          className="h-full w-full object-cover object-top transition duration-500 group-hover:scale-105"
+                        />
+                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent p-2">
+                          <p className="truncate text-[10px] font-semibold text-white">
+                            {it.suggested_scene} · {it.quality_score ?? 80}pt
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Smart Discovery Filter Bar (Modules 01 & 04: P1 + P2 Special Moments + Timeline Toggle) */}
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] p-1 backdrop-blur-xl">
+                <div className="flex flex-wrap items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] p-1 backdrop-blur-xl">
                   {(
                     [
                       {
                         id: "all",
                         label: hasActiveFaceResults
                           ? `Matched (${matchedGalleryItems.length})`
-                          : `Preview All (${galleryItems.length})`,
+                          : `Preview (${galleryItems.length})`,
                         icon: Sparkles,
                       },
-                      { id: "family", label: "Family & Group", icon: Users },
+                      { id: "family", label: "Family", icon: Users },
                       { id: "best", label: "Best Shots", icon: Star },
+                      { id: "special", label: "Special Moments", icon: Wand2 },
                       { id: "favourites", label: `Favourites (${favourites.size})`, icon: Heart },
                     ] as const
                   ).map((tab) => {
@@ -1130,7 +1331,7 @@ export function GuestQrClient() {
                         key={tab.id}
                         type="button"
                         onClick={() => setSmartFilter(tab.id)}
-                        className={`relative inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                        className={`relative inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                           active ? "text-slate-950" : "text-slate-300 hover:text-white"
                         }`}
                       >
@@ -1148,13 +1349,39 @@ export function GuestQrClient() {
                   })}
                 </div>
 
-                <div className="flex w-full items-center gap-2 sm:w-auto">
+                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                  {/* Feature #4: Grid / Memory Timeline Toggle */}
+                  <div className="inline-flex rounded-lg border border-white/15 bg-white/[0.05] p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setDisplayLayout("grid")}
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                        displayLayout === "grid"
+                          ? "bg-amber-400 text-slate-950"
+                          : "text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      <LayoutGrid className="h-3 w-3" /> Grid
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDisplayLayout("timeline")}
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                        displayLayout === "timeline"
+                          ? "bg-amber-400 text-slate-950"
+                          : "text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      <Clock className="h-3 w-3" /> Timeline
+                    </button>
+                  </div>
+
                   <div className="relative flex-1 sm:w-52">
                     <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
                     <Input
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
-                      placeholder="Search scene or tag..."
+                      placeholder='Try "family", "night"...'
                       className="border-white/15 bg-white/[0.06] py-1.5 pl-8 text-xs text-white placeholder-slate-400 focus:border-amber-400"
                     />
                   </div>
@@ -1169,6 +1396,27 @@ export function GuestQrClient() {
                     </button>
                   )}
                 </div>
+              </div>
+
+              {/* Feature #3: Natural Language Quick-Search Chips */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  AI Search:
+                </span>
+                {NL_SEARCH_SUGGESTIONS.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => setSearch(search === chip ? "" : chip)}
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium transition ${
+                      search === chip
+                        ? "bg-indigo-500 text-white"
+                        : "bg-white/[0.05] text-slate-400 hover:bg-white/10 hover:text-white"
+                    }`}
+                  >
+                    &ldquo;{chip}&rdquo;
+                  </button>
+                ))}
               </div>
 
               {/* Collection Sub-Chips */}
@@ -1219,6 +1467,46 @@ export function GuestQrClient() {
                       ? "The studio photographer will publish enhanced photos here soon."
                       : "Try clearing your search or switching filter tabs."}
                   </p>
+                </div>
+              ) : displayLayout === "timeline" ? (
+                /* Feature #4: AI Memory Timeline View */
+                <div className="relative space-y-8 pl-6 before:absolute before:inset-y-2 before:left-2 before:w-px before:bg-gradient-to-b before:from-amber-400 before:via-indigo-500/60 before:to-transparent">
+                  {timelineGroups.map((group) => (
+                    <motion.div
+                      key={group.label}
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ duration: 0.35, ease: EASE_LUXURY }}
+                      className="relative"
+                    >
+                      <span className="absolute -left-[22px] top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-400 ring-4 ring-[#07090F]" />
+                      <div className="mb-3 flex items-center gap-2">
+                        <h4 className="text-sm font-bold text-white">{group.label}</h4>
+                        <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
+                          {group.items.length} photo{group.items.length === 1 ? "" : "s"}
+                        </span>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                        {group.items.map((item) => (
+                          <button
+                            key={`tl-${item.id}`}
+                            type="button"
+                            onClick={() => openEnhancePreview(item)}
+                            className="group relative aspect-[4/3] overflow-hidden rounded-xl border border-white/10 bg-white/[0.04] transition hover:border-amber-400/50"
+                          >
+                            <img
+                              src={item.thumbnail_url}
+                              alt={item.file_name}
+                              className="h-full w-full object-cover object-top transition duration-500 group-hover:scale-105"
+                            />
+                            <span className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[9px] font-semibold text-white">
+                              {item.suggested_scene}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </motion.div>
+                  ))}
                 </div>
               ) : (
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -1390,7 +1678,7 @@ export function GuestQrClient() {
                     <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-black shadow-xl">
                       {/* Enhanced underneath */}
                       <img
-                        src={enhanceReport?.dataUrl || enhanceTarget.thumbnail_url}
+                        src={enhancedPreviewUrl || enhanceReport?.dataUrl || enhanceTarget.thumbnail_url}
                         alt="AI Enhanced"
                         className="h-full w-full object-contain"
                       />
@@ -1414,11 +1702,32 @@ export function GuestQrClient() {
                         Original
                       </span>
                       <span className="absolute right-3 top-3 rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-bold text-slate-950">
-                        AI Enhanced
+                        {BACKGROUND_ENHANCE_MODES.find((m) => m.id === enhanceMode)?.label ?? "AI Enhanced"}
                       </span>
                     </div>
 
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                    {/* Feature #6: Background Enhancement Style Modes */}
+                    <div className="mt-4 flex flex-wrap items-center gap-1.5">
+                      <span className="mr-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Background Mood:
+                      </span>
+                      {BACKGROUND_ENHANCE_MODES.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => handleSelectEnhanceMode(m.id)}
+                          className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                            enhanceMode === m.id
+                              ? "bg-amber-400 text-slate-950"
+                              : "bg-white/10 text-slate-300 hover:bg-white/20"
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                       <div className="flex min-w-[200px] flex-1 items-center gap-3">
                         <span className="text-[11px] text-slate-400">Drag compare:</span>
                         <input
@@ -1431,13 +1740,13 @@ export function GuestQrClient() {
                         />
                       </div>
 
-                      {downloadsUnlocked && enhanceReport?.dataUrl && (
+                      {downloadsUnlocked && (enhancedPreviewUrl || enhanceReport?.dataUrl) && (
                         <button
                           type="button"
                           onClick={() => {
                             const a = document.createElement("a");
-                            a.href = enhanceReport.dataUrl;
-                            a.download = `enhanced-${enhanceTarget.file_name || "photo.jpg"}`;
+                            a.href = enhancedPreviewUrl || enhanceReport?.dataUrl || "";
+                            a.download = `${enhanceMode}-${enhanceTarget.file_name || "photo.jpg"}`;
                             document.body.appendChild(a);
                             a.click();
                             a.remove();
@@ -1456,6 +1765,117 @@ export function GuestQrClient() {
                     ) : null}
                   </>
                 )}
+              </div>
+            </motion.div>
+          </div>,
+          document.body
+        )}
+
+      {/* MODULE 03 (P2): Instant Photo Collage Maker Modal */}
+      {collageOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[215] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.25, ease: EASE_LUXURY }}
+              className="w-full max-w-4xl overflow-hidden rounded-3xl border border-white/15 bg-[#0C0F18] text-white shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-emerald-300">
+                    Module 03 · AI Photo Collage
+                  </p>
+                  <h3 className="text-base font-bold">Instant Shareable Collage</h3>
+                </div>
+                <button
+                  onClick={() => setCollageOpen(false)}
+                  className="rounded-lg bg-white/10 p-2 text-slate-300 hover:bg-white/20"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="p-5 sm:p-6">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {COLLAGE_LAYOUTS.map((l) => (
+                      <button
+                        key={l.id}
+                        type="button"
+                        onClick={() => {
+                          setCollageLayout(l.id);
+                          rebuildCollagePreview(l.id, collageTheme);
+                        }}
+                        className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                          collageLayout === l.id
+                            ? "bg-amber-400 text-slate-950"
+                            : "bg-white/10 text-slate-300 hover:bg-white/20"
+                        }`}
+                      >
+                        {l.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {COLLAGE_THEMES.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => {
+                          setCollageTheme(t.id);
+                          rebuildCollagePreview(collageLayout, t.id);
+                        }}
+                        className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                          collageTheme === t.id
+                            ? "bg-indigo-500 text-white"
+                            : "bg-white/10 text-slate-300 hover:bg-white/20"
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex aspect-[16/11] w-full items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-black/50">
+                  {collageBusy ? (
+                    <Loader2 className="h-7 w-7 animate-spin text-amber-300" />
+                  ) : collagePreviewUrl ? (
+                    <img
+                      src={collagePreviewUrl}
+                      alt="Collage Preview"
+                      className="h-full w-full object-contain"
+                    />
+                  ) : (
+                    <p className="text-xs text-slate-400">No photos available for collage.</p>
+                  )}
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] text-slate-400">
+                    {downloadsUnlocked
+                      ? "Ready to download in high-resolution PNG."
+                      : "Preview only — match your selfie to unlock collage download."}
+                  </p>
+                  {downloadsUnlocked && collagePreviewUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const a = document.createElement("a");
+                        a.href = collagePreviewUrl;
+                        a.download = `${preview.event_name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-collage.png`;
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Download Collage PNG
+                    </button>
+                  )}
+                </div>
               </div>
             </motion.div>
           </div>,

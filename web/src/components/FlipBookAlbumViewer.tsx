@@ -415,6 +415,9 @@ function FramedPhotoCell({
   className?: string;
   style?: React.CSSProperties;
 }) {
+  const [objPos, setObjPos] = useState("center 25%");
+  const [useContain, setUseContain] = useState(false);
+
   return (
     <div
       onClick={
@@ -425,16 +428,47 @@ function FramedPhotoCell({
             }
           : undefined
       }
-      className={`group relative overflow-hidden bg-black/20 ${interactive ? "cursor-pointer" : ""} ${className}`}
+      className={`group relative overflow-hidden bg-black/25 ${interactive ? "cursor-pointer" : ""} ${className}`}
       style={style}
     >
       {src ? (
-        <img
-          src={src}
-          alt={alt}
-          draggable={false}
-          className="h-full w-full object-cover object-[center_20%] transition-transform duration-300 group-hover:scale-[1.03]"
-        />
+        <>
+          {useContain && (
+            <img
+              src={src}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-md opacity-70"
+            />
+          )}
+          <img
+            src={src}
+            alt={alt}
+            draggable={false}
+            onLoad={(e) => {
+              const el = e.currentTarget;
+              const parent = el.parentElement;
+              if (!el.naturalWidth || !el.naturalHeight || !parent) return;
+              const imgRatio = el.naturalWidth / el.naturalHeight;
+              const boxRatio = parent.clientWidth / Math.max(1, parent.clientHeight);
+              const mismatch = Math.max(imgRatio / boxRatio, boxRatio / imgRatio);
+              // When portrait/landscape ratio differs dramatically (e.g. 536×1280 in wide frame),
+              // switch to soft blurred echo + contain so ZERO eyes/foreheads/chins are ever cut!
+              if (mismatch > 1.75) {
+                setUseContain(true);
+              } else {
+                setUseContain(false);
+                // Bias slightly lower than pure top edge so tall selfies keep eyes & chin centered
+                setObjPos(imgRatio < 0.7 ? "center 40%" : "center 22%");
+              }
+            }}
+            className={`relative h-full w-full transition-transform duration-300 group-hover:scale-[1.03] ${
+              useContain ? "object-contain" : "object-cover"
+            }`}
+            style={{ objectPosition: objPos }}
+          />
+        </>
       ) : (
         <div className="flex h-full w-full items-center justify-center text-[10px] text-white/60">
           Empty

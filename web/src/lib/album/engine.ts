@@ -21,6 +21,11 @@ import {
 } from "./styles";
 import { generateSlideQuote, quoteSeedFromName } from "./quotes";
 import {
+  computeSmartCropRect,
+  detectSmartFocusPoint,
+  type SmartFocusPoint,
+} from "./face-crop";
+import {
   ALBUM_CATEGORIES,
   FULL_ALBUM_TEMPLATES,
   FULL_ALBUM_TEMPLATES_BY_ID,
@@ -1121,14 +1126,15 @@ function renderCoverCropDataUrl(
   img: HTMLImageElement,
   targetWIn: number,
   targetHIn: number,
-  isCircle?: boolean
+  isCircle?: boolean,
+  focus?: SmartFocusPoint
 ): string {
   const targetRatio = targetWIn / Math.max(0.01, targetHIn);
-  const maxPx = 900;
+  const maxPx = 1100;
   const outW =
-    targetRatio >= 1 ? maxPx : Math.max(180, Math.round(maxPx * targetRatio));
+    targetRatio >= 1 ? maxPx : Math.max(220, Math.round(maxPx * targetRatio));
   const outH =
-    targetRatio >= 1 ? Math.max(180, Math.round(maxPx / targetRatio)) : maxPx;
+    targetRatio >= 1 ? Math.max(220, Math.round(maxPx / targetRatio)) : maxPx;
 
   const canvas = document.createElement("canvas");
   canvas.width = outW;
@@ -1148,26 +1154,74 @@ function renderCoverCropDataUrl(
 
   const natW = img.naturalWidth || 1;
   const natH = img.naturalHeight || 1;
-  const natRatio = natW / natH;
-
-  let sx = 0;
-  let sy = 0;
-  let sw = natW;
-  let sh = natH;
-
-  if (natRatio > targetRatio) {
-    sw = natH * targetRatio;
-    sx = (natW - sw) / 2;
-  } else {
-    sh = natW / targetRatio;
-    // Slight upper-center bias preserves heads/faces in portraits
-    sy = (natH - sh) * 0.25;
-  }
+  const { sx, sy, sw, sh } = computeSmartCropRect(
+    natW,
+    natH,
+    targetWIn,
+    targetHIn,
+    focus ?? { fx: 0.5, fy: 0.34, hasFaces: false }
+  );
 
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
   if (isCircle) ctx.restore();
 
-  return canvas.toDataURL("image/jpeg", 0.84);
+  return canvas.toDataURL("image/jpeg", 0.88);
+}
+
+/**
+ * Computes balanced, natural-aspect frame boxes for 1..5 photos on a panoramic
+ * spread so NO portrait is ever stretched wide and NO landscape is squeezed thin!
+ */
+function computeNaturalAspectFrames(
+  imgs: (HTMLImageElement | null)[],
+  pageW: number,
+  pageH: number,
+  sidePad: number,
+  topMargin: number,
+  bottomMargin: number,
+  gap: number
+): { x: number; y: number; w: number; h: number }[] {
+  const count = imgs.length;
+  if (count === 0) return [];
+
+  const availW = pageW - sidePad * 2 - gap * (count - 1);
+  const availH = pageH - topMargin - bottomMargin;
+
+  // Compute clamped natural ratios so extreme strips still look editorial & balanced
+  const ratios = imgs.map((img) => {
+    if (!img || !img.naturalWidth || !img.naturalHeight) return 1.0;
+    const raw = img.naturalWidth / img.naturalHeight;
+    return Math.max(0.55, Math.min(1.85, raw));
+  });
+
+  // Start at maximum comfortable height, scaling proportionally down if total width overflows
+  const maxH = count === 1 ? availH * 0.96 : availH * 0.92;
+  const rawWidths = ratios.map((r) => r * maxH);
+  const totalRawW = rawWidths.reduce((s, w) => s + w, 0);
+  const scale = totalRawW > availW ? availW / totalRawW : 1.0;
+
+  // Slight editorial center emphasis when 3+ photos fit easily
+  const frames = ratios.map((r, i) => {
+    const isHero = count >= 3 && i === Math.floor(count / 2) && scale > 0.72;
+    const h = Math.min(availH, maxH * scale * (isHero ? 1.06 : 0.96));
+    const w = h * r;
+    return { w, h };
+  });
+
+  const groupW =
+    frames.reduce((s, f) => s + f.w, 0) + gap * (count - 1);
+  let cursorX = sidePad + (availW + gap * (count - 1) - groupW) / 2;
+
+  return frames.map((f) => {
+    const rect = {
+      x: cursorX,
+      y: topMargin + (availH - f.h) / 2,
+      w: f.w,
+      h: f.h,
+    };
+    cursorX += f.w + gap;
+    return rect;
+  });
 }
 
 /**
@@ -1188,8 +1242,9 @@ export async function exportAlbumToPdf(
   const tpl = resolveTemplateSpec(album.template_id);
   const mediaById = new Map(media.map((m) => [m.id, m]));
 
-  // Preload unique images once for fast 30-spread rendering
+  // Preload unique images & run AI face-safe focal point detection once per photo!
   const imgCache = new Map<string, HTMLImageElement | null>();
+  const focusCache = new Map<string, SmartFocusPoint>();
   const uniqueIds = new Set<string>();
   if (album.cover_media_asset_id) uniqueIds.add(album.cover_media_asset_id);
   for (const sp of album.spreads) {
@@ -1200,7 +1255,11 @@ export async function exportAlbumToPdf(
       const asset = mediaById.get(id);
       const src = asset?.thumbnail_url || asset?.download_url;
       if (!src) return;
-      imgCache.set(id, await loadImage(src));
+      const loaded = await loadImage(src);
+      imgCache.set(id, loaded);
+      if (loaded) {
+        focusCache.set(id, await detectSmartFocusPoint(id, loaded));
+      }
     })
   );
 
@@ -1235,14 +1294,24 @@ export async function exportAlbumToPdf(
     ? imgCache.get(album.cover_media_asset_id)
     : null;
   if (coverImg) {
-    const cw = Math.min(pageW * 0.44, pageH * 1.15);
-    const ch = pageH * 0.68;
+    const coverFocus = album.cover_media_asset_id
+      ? focusCache.get(album.cover_media_asset_id)
+      : undefined;
+    const natRatio = (coverImg.naturalWidth || 1) / Math.max(1, coverImg.naturalHeight || 1);
+    const maxCh = pageH * 0.68;
+    const maxCw = pageW * 0.44;
+    let ch = maxCh;
+    let cw = ch * natRatio;
+    if (cw > maxCw) {
+      cw = maxCw;
+      ch = cw / natRatio;
+    }
     const cx = (pageW - cw) / 2;
-    const cy = 1.05;
-    const dataUrl = renderCoverCropDataUrl(coverImg, cw, ch);
+    const cy = 1.0 + (maxCh - ch) / 2;
+    const dataUrl = renderCoverCropDataUrl(coverImg, cw, ch, false, coverFocus);
     if (dataUrl) {
       doc.setFillColor(255, 255, 255);
-      doc.rect(cx - 0.08, cy - 0.08, cw + 0.16, ch + 0.16, "F");
+      doc.rect(cx - 0.1, cy - 0.1, cw + 0.2, ch + 0.2, "F");
       doc.addImage(dataUrl, "JPEG", cx, cy, cw, ch, undefined, "FAST");
     }
   }
@@ -1362,29 +1431,33 @@ export async function exportAlbumToPdf(
         );
       }
 
-      // Draw crisp white-bordered foreground framed photos with breathing room
+      // Draw AI face-safe, natural-aspect foreground framed photos!
       const count = Math.min(5, Math.max(1, spread.media_asset_ids.length));
-      const frameGap = 0.42;
-      const sidePad = 1.0;
-      const usableW = pageW - sidePad * 2 - frameGap * (count - 1);
-      const cellW = usableW / count;
-      const baseH = pageH * 0.66;
+      const sliceIds = spread.media_asset_ids.slice(0, count);
+      const sliceImgs = sliceIds.map((id) => imgCache.get(id) ?? null);
+      const frameGap = 0.55;
+      const sidePad = count === 1 ? 2.2 : 1.15;
+      const frames = computeNaturalAspectFrames(
+        sliceImgs,
+        pageW,
+        pageH,
+        sidePad,
+        1.15,
+        1.15,
+        frameGap
+      );
 
-      for (let i = 0; i < count; i++) {
-        const assetId = spread.media_asset_ids[i];
-        const img = assetId ? imgCache.get(assetId) : null;
-        const isCenter = i === Math.floor(count / 2);
-        const h = isCenter ? baseH * 1.12 : baseH * 0.96;
-        const x = sidePad + i * (cellW + frameGap);
-        const y = (pageH - h) / 2;
+      for (let i = 0; i < frames.length; i++) {
+        const assetId = sliceIds[i];
+        const img = sliceImgs[i];
+        const focus = assetId ? focusCache.get(assetId) : undefined;
+        const { x, y, w: cellW, h } = frames[i];
 
         // Soft drop shadow plate
         doc.setFillColor(0, 0, 0);
-        doc.saveGraphicsState?.();
-        doc.rect(x + 0.08, y + 0.08, cellW, h, "F");
-        doc.restoreGraphicsState?.();
+        doc.rect(x + 0.08, y + 0.1, cellW, h, "F");
 
-        // White or gold mat border
+        // Crisp white or antique gold mat border
         if (effectiveArtStyle.id === "ps_gold_editorial") {
           doc.setFillColor(bdR, bdG, bdB);
         } else {
@@ -1393,27 +1466,27 @@ export async function exportAlbumToPdf(
         doc.rect(x - 0.1, y - 0.1, cellW + 0.2, h + 0.2, "F");
 
         if (img) {
-          const dataUrl = renderCoverCropDataUrl(img, cellW, h);
+          const dataUrl = renderCoverCropDataUrl(img, cellW, h, false, focus);
           if (dataUrl) {
             doc.addImage(dataUrl, "JPEG", x, y, cellW, h, undefined, "FAST");
           }
         }
       }
 
-      // Editorial eyebrow stamp, poetic 2–3 word quote & page number
+      // Editorial eyebrow stamp, poetic 2–3 word quote & single clean page number
       const pdfQuote =
         spread.caption ||
         generateSlideQuote(album.title, tpl.category, sIdx, quoteSeedFromName(album.title));
       doc.setTextColor(isLightBg ? acR : 250, isLightBg ? acG : 240, isLightBg ? acB : 220);
-      doc.setFontSize(9);
+      doc.setFontSize(9.5);
       doc.text(`${stamp.eyebrow}  ·  ${spread.title}`, sidePad, 0.72);
-      doc.setFontSize(15);
+      doc.setFontSize(16);
       doc.text(`“${pdfQuote}”`, pageW / 2, pageH - 0.52, { align: "center" });
-      doc.setFontSize(8);
+      doc.setFontSize(8.5);
       doc.text(
         `${effectiveArtStyle.name}  ·  ${String(sIdx + 1).padStart(2, "0")} / ${String(totalPages).padStart(2, "0")}`,
         pageW - sidePad,
-        pageH - 0.45,
+        pageH - 0.48,
         { align: "right" }
       );
     } else {
@@ -1426,8 +1499,9 @@ export async function exportAlbumToPdf(
         const sh = slot.rowSpan * unitH - gutter;
 
         const img = assetId ? imgCache.get(assetId) : null;
+        const focus = assetId ? focusCache.get(assetId) : undefined;
         if (img) {
-          const dataUrl = renderCoverCropDataUrl(img, sw, sh, slot.circle);
+          const dataUrl = renderCoverCropDataUrl(img, sw, sh, slot.circle, focus);
           if (dataUrl) {
             doc.addImage(dataUrl, "JPEG", sx, sy, sw, sh, undefined, "FAST");
           }
@@ -1438,41 +1512,43 @@ export async function exportAlbumToPdf(
       }
     }
 
-    // Center fold crease subtle guide line (light, never ruins photo)
-    doc.setDrawColor(120, 120, 120);
-    doc.setLineWidth(0.008);
-    doc.setLineDashPattern([0.08, 0.08], 0);
-    doc.line(pageW / 2, 0.1, pageW / 2, pageH - 0.1);
-    doc.setLineDashPattern([], 0);
+    // Center fold guide line ONLY when bleed guides are explicitly enabled
+    if (includeBleedGuides) {
+      doc.setDrawColor(140, 140, 140);
+      doc.setLineWidth(0.008);
+      doc.setLineDashPattern([0.08, 0.08], 0);
+      doc.line(pageW / 2, 0.1, pageW / 2, pageH - 0.1);
+      doc.setLineDashPattern([], 0);
+    }
 
-    // Short poetic 2–3 word quote ribbon on flush-grid pages too
+    // Short poetic 2–3 word quote ribbon & page number on flush-grid pages only (no duplicates!)
     const ribbonQuote =
       spread.caption ||
       generateSlideQuote(album.title, tpl.category, sIdx, quoteSeedFromName(album.title));
-    if (effectiveArtStyle.frameMode === "flush_grid" && ribbonQuote) {
-      const rw = Math.min(6.4, pageW * 0.34);
-      const rh = 0.54;
-      const rx = (pageW - rw) / 2;
-      const ry = pageH - pad - rh - 0.18;
-      doc.setFillColor(bgR, bgG, bgB);
-      doc.rect(rx, ry, rw, rh, "F");
-      doc.setDrawColor(acR, acG, acB);
-      doc.setLineWidth(0.015);
-      doc.rect(rx, ry, rw, rh);
-      doc.setTextColor(txR, txG, txB);
-      doc.setFontSize(12);
-      doc.text(ribbonQuote, pageW / 2, ry + 0.34, { align: "center" });
+    if (effectiveArtStyle.frameMode === "flush_grid") {
+      if (ribbonQuote) {
+        const rw = Math.min(6.4, pageW * 0.34);
+        const rh = 0.54;
+        const rx = (pageW - rw) / 2;
+        const ry = pageH - pad - rh - 0.18;
+        doc.setFillColor(bgR, bgG, bgB);
+        doc.rect(rx, ry, rw, rh, "F");
+        doc.setDrawColor(acR, acG, acB);
+        doc.setLineWidth(0.015);
+        doc.rect(rx, ry, rw, rh);
+        doc.setTextColor(txR, txG, txB);
+        doc.setFontSize(12);
+        doc.text(ribbonQuote, pageW / 2, ry + 0.34, { align: "center" });
+      }
+      doc.setTextColor(mtR, mtG, mtB);
+      doc.setFontSize(8);
+      doc.text(
+        `${String(sIdx + 1).padStart(2, "0")} / ${String(totalPages).padStart(2, "0")}`,
+        pageW - pad,
+        pageH - pad / 2.6,
+        { align: "right" }
+      );
     }
-
-    // Subtle page counter bottom-right
-    doc.setTextColor(mtR, mtG, mtB);
-    doc.setFontSize(8);
-    doc.text(
-      `${String(sIdx + 1).padStart(2, "0")} / ${String(totalPages).padStart(2, "0")}`,
-      pageW - pad,
-      pageH - pad / 2.6,
-      { align: "right" }
-    );
 
     if (includeBleedGuides) {
       doc.setDrawColor(acR, acG, acB);

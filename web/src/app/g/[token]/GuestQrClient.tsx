@@ -8,6 +8,8 @@ import {
   BookOpen,
   Camera,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Download,
   Film,
@@ -216,6 +218,7 @@ export function GuestQrClient() {
   const [autoAlbum, setAutoAlbum] = useState<AlbumProject | null>(null);
   const [autoAlbumViewIdx, setAutoAlbumViewIdx] = useState(0);
   const [autoReelIdx, setAutoReelIdx] = useState(0);
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [memoryHubTab, setMemoryHubTab] = useState<
     "photos" | "album" | "collage" | "frame" | "video" | "enhance"
   >("photos");
@@ -1173,6 +1176,19 @@ export function GuestQrClient() {
       <ScrollProgressBar />
       <FloatingBokehField />
 
+      {/* Cinema Event Cover Photo Backdrop (soft blurred immersion behind hero) */}
+      {(beautyRankedItems[0]?.thumbnail_url || galleryItems[0]?.thumbnail_url) && (
+        <div className="pointer-events-none fixed inset-x-0 top-0 z-0 h-[460px] overflow-hidden">
+          <img
+            src={beautyRankedItems[0]?.thumbnail_url || galleryItems[0]?.thumbnail_url}
+            alt=""
+            aria-hidden="true"
+            className="h-full w-full scale-110 object-cover opacity-[0.16] blur-3xl"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#07090F]/45 via-[#07090F]/75 to-[#07090F]" />
+        </div>
+      )}
+
       {/* Ambient Grand Aurora Background Orbs */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
         <motion.div
@@ -1204,13 +1220,16 @@ export function GuestQrClient() {
           transition={{ duration: 0.55, ease: EASE_LUXURY }}
           className="flex flex-col items-center text-center"
         >
-          <div
-            className="flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-xl ring-1 ring-white/25"
-            style={{
-              backgroundColor: preview.studio_brand_color || BRAND.defaultBrandColor,
-            }}
-          >
-            <Camera className="h-7 w-7" />
+          <div className="relative">
+            <span className="lf-pulse-ring pointer-events-none absolute -inset-1.5 rounded-2xl border border-amber-400/45" />
+            <div
+              className="relative flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-xl ring-1 ring-white/25"
+              style={{
+                backgroundColor: preview.studio_brand_color || BRAND.defaultBrandColor,
+              }}
+            >
+              <Camera className="h-7 w-7" />
+            </div>
           </div>
           <p className="mt-3 text-[11px] font-bold uppercase tracking-[0.28em] text-amber-300/90">
             {preview.studio_name}
@@ -1228,7 +1247,7 @@ export function GuestQrClient() {
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.08, ease: EASE_LUXURY }}
-          className="mx-auto mt-6 flex max-w-3xl items-center justify-between gap-1 overflow-x-auto rounded-full border border-white/10 bg-white/[0.04] px-3 py-2 backdrop-blur-xl"
+          className="no-scrollbar mx-auto mt-6 flex max-w-3xl items-center justify-between gap-1 overflow-x-auto rounded-full border border-white/10 bg-white/[0.04] px-3 py-2 backdrop-blur-xl"
         >
           {JOURNEY_STEPS.map((st, idx) => {
             const done = activeStep > st.id;
@@ -1614,7 +1633,7 @@ export function GuestQrClient() {
                     </div>
 
                     {/* Sticky Glowing Memory Hub Tab Navigation */}
-                    <div className="sticky top-3 z-30 flex flex-nowrap items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/15 bg-[#0a0e19]/90 p-1.5 shadow-2xl backdrop-blur-2xl lg:justify-center">
+                    <div className="no-scrollbar sticky top-3 z-30 flex flex-nowrap items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/15 bg-[#0a0e19]/90 p-1.5 shadow-2xl backdrop-blur-2xl lg:justify-center">
                       {(
                         [
                           {
@@ -2169,7 +2188,7 @@ export function GuestQrClient() {
 
               {/* Smart Discovery Filter Bar (Clean responsive rows on Desktop, Tablet & Mobile) */}
               <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                <div className="flex flex-nowrap items-center gap-1 overflow-x-auto rounded-2xl border border-white/10 bg-white/[0.04] p-1 backdrop-blur-xl sm:flex-wrap sm:rounded-full">
+                <div className="no-scrollbar flex flex-nowrap items-center gap-1 overflow-x-auto rounded-2xl border border-white/10 bg-white/[0.04] p-1 backdrop-blur-xl sm:flex-wrap sm:rounded-full">
                   {(
                     [
                       {
@@ -2263,7 +2282,7 @@ export function GuestQrClient() {
               </div>
 
               {/* Feature #3: Natural Language Quick-Search Chips */}
-              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap">
+              <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap">
                 <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                   AI Search:
                 </span>
@@ -2285,7 +2304,7 @@ export function GuestQrClient() {
 
               {/* Collection Sub-Chips */}
               {preview.collections.length > 1 && (
-                <div className="flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap">
+                <div className="no-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap">
                   <button
                     onClick={() => setActiveCollection("all")}
                     className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-medium transition ${
@@ -2393,7 +2412,15 @@ export function GuestQrClient() {
                         }}
                         className="group overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] shadow-xl backdrop-blur-xl transition-all hover:border-amber-400/40 hover:shadow-2xl"
                       >
-                        <div className="relative aspect-[4/3] overflow-hidden bg-[#0a0e19]">
+                        <div
+                          onClick={() => setLightboxIdx(idx)}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") setLightboxIdx(idx);
+                          }}
+                          className="relative aspect-[4/3] cursor-pointer overflow-hidden bg-[#0a0e19]"
+                        >
                           <img
                             src={item.thumbnail_url}
                             alt=""
@@ -2422,15 +2449,23 @@ export function GuestQrClient() {
                               </span>
                             )}
                           </div>
-                          <button
-                            onClick={() => toggleFavourite(item.media_asset_id)}
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 1.38 }}
+                            transition={{ type: "spring", stiffness: 520, damping: 18 }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleFavourite(item.media_asset_id);
+                            }}
                             aria-label="Toggle favourite"
                             className={`absolute right-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-black/55 backdrop-blur transition ${
-                              isFav ? "text-rose-400" : "text-white/80 hover:text-rose-300"
+                              isFav
+                                ? "text-rose-400 ring-1 ring-rose-400/40"
+                                : "text-white/80 hover:text-rose-300"
                             }`}
                           >
                             <Heart className={`h-4 w-4 ${isFav ? "fill-current" : ""}`} />
-                          </button>
+                          </motion.button>
                         </div>
 
                         <div className="flex items-center justify-between gap-2 p-3">
@@ -2512,6 +2547,143 @@ export function GuestQrClient() {
           Powered by {BRAND.name} · Event-scoped private AI memory platform
         </p>
       </div>
+
+      {/* Full-Screen Cinema Photo Lightbox */}
+      {lightboxIdx !== null &&
+        filteredItems[lightboxIdx] &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            <motion.div
+              key="cinema-lightbox"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={() => setLightboxIdx(null)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setLightboxIdx(null);
+                if (e.key === "ArrowLeft")
+                  setLightboxIdx((p) =>
+                    p === null ? 0 : (p - 1 + filteredItems.length) % filteredItems.length
+                  );
+                if (e.key === "ArrowRight")
+                  setLightboxIdx((p) => (p === null ? 0 : (p + 1) % filteredItems.length));
+              }}
+              tabIndex={-1}
+              className="fixed inset-0 z-[260] flex flex-col bg-[#05070e]/95 p-4 backdrop-blur-2xl outline-none sm:p-6"
+            >
+              {(() => {
+                const current = filteredItems[lightboxIdx];
+                const isFav = favourites.has(current.media_asset_id);
+                return (
+                  <>
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 pb-3 text-white"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-amber-300">
+                          {lightboxIdx + 1} / {filteredItems.length} · {current.collection_name}
+                        </p>
+                        <p className="truncate text-sm font-semibold text-white">
+                          {current.quality_score ?? 80}pt Quality
+                          {faceMatches[current.media_asset_id] && hasActiveFaceResults
+                            ? ` · ${faceMatches[current.media_asset_id].confidencePercent}% Face Match`
+                            : ""}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <motion.button
+                          type="button"
+                          whileTap={{ scale: 1.3 }}
+                          onClick={() => toggleFavourite(current.media_asset_id)}
+                          className={`flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/10 transition hover:bg-white/20 ${
+                            isFav ? "text-rose-400" : "text-white"
+                          }`}
+                          aria-label="Toggle favourite"
+                        >
+                          <Heart className={`h-4 w-4 ${isFav ? "fill-current" : ""}`} />
+                        </motion.button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLightboxIdx(null);
+                            openEnhancePreview(current);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400/20 px-3 py-2 text-xs font-semibold text-amber-300 ring-1 ring-amber-400/35 hover:bg-amber-400/30"
+                        >
+                          <Wand2 className="h-3.5 w-3.5" /> Enhance
+                        </button>
+                        {downloadsUnlocked && (current.download_url || current.thumbnail_url) && (
+                          <a
+                            href={current.download_url || current.thumbnail_url}
+                            download={current.file_name || "photo.jpg"}
+                            onClick={() => setHasSavedAny(true)}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                          >
+                            <Download className="h-3.5 w-3.5" /> Save
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setLightboxIdx(null)}
+                          className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20"
+                          aria-label="Close lightbox"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="relative mx-auto flex min-h-0 w-full max-w-6xl flex-1 items-center justify-center overflow-hidden rounded-3xl border border-white/10 bg-black/50"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLightboxIdx(
+                            (lightboxIdx - 1 + filteredItems.length) % filteredItems.length
+                          )
+                        }
+                        aria-label="Previous photo"
+                        className="absolute left-3 z-20 flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/20 backdrop-blur-md transition hover:scale-105 hover:bg-black/80"
+                      >
+                        <ChevronLeft className="h-5 w-5" />
+                      </button>
+
+                      <AnimatePresence mode="wait">
+                        <motion.img
+                          key={current.id}
+                          src={current.download_url || current.thumbnail_url}
+                          alt={current.file_name}
+                          initial={{ opacity: 0, scale: 0.96 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 1.02 }}
+                          transition={{ duration: 0.25, ease: EASE_LUXURY }}
+                          className="max-h-full max-w-full object-contain p-3 sm:p-6"
+                        />
+                      </AnimatePresence>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLightboxIdx((lightboxIdx + 1) % filteredItems.length)
+                        }
+                        aria-label="Next photo"
+                        className="absolute right-3 z-20 flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/20 backdrop-blur-md transition hover:scale-105 hover:bg-black/80"
+                      >
+                        <ChevronRight className="h-5 w-5" />
+                      </button>
+                    </div>
+                  </>
+                );
+              })()}
+            </motion.div>
+          </AnimatePresence>,
+          document.body
+        )}
 
       {/* MODULE 02: Interactive Before / After One-Tap AI Enhancement Modal */}
       {enhanceTarget &&

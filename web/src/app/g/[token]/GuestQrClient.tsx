@@ -1373,18 +1373,19 @@ export function GuestQrClient() {
                     <span>I consent to private event-scoped face matching.</span>
                   </label>
 
-                  <Button
-                    className={`mt-4 w-full font-semibold transition-all ${
-                      consentChecked
-                        ? "bg-gradient-to-r from-indigo-500 via-violet-500 to-fuchsia-500 text-white shadow-lg shadow-indigo-500/30 hover:opacity-95"
-                        : "bg-white/10 text-slate-300 ring-1 ring-white/15 hover:bg-white/15 disabled:opacity-100"
-                    }`}
+                  <button
+                    type="button"
                     disabled={!consentChecked || submitting}
                     onClick={handleAcceptConsent}
+                    className={`mt-4 flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition-all ${
+                      consentChecked && !submitting
+                        ? "bg-gradient-to-r from-indigo-500 via-violet-500 to-fuchsia-500 text-white shadow-lg shadow-indigo-500/35 hover:scale-[1.01] hover:opacity-95"
+                        : "cursor-not-allowed border border-white/15 bg-slate-800/80 text-slate-400"
+                    }`}
                   >
                     <ScanFace className="h-4 w-4" />
                     {submitting ? "Opening AI Scanner..." : "Continue with AI Selfie Match"}
-                  </Button>
+                  </button>
                 </div>
               )}
 
@@ -1438,9 +1439,9 @@ export function GuestQrClient() {
                     </div>
                   </div>
 
-                  <div className="flex w-full flex-wrap items-center justify-between gap-2.5 lg:w-auto lg:justify-end">
+                  <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
                     <label
-                      className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold shadow-lg transition sm:flex-none ${
+                      className={`inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-xs font-bold shadow-lg transition sm:flex-none sm:px-4 ${
                         matchingBusy
                           ? "cursor-wait bg-indigo-500/50 text-white"
                           : "cursor-pointer bg-gradient-to-r from-indigo-500 via-violet-500 to-fuchsia-500 text-white hover:scale-[1.02]"

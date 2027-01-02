@@ -73,6 +73,13 @@ import {
   matchBestStylesForPhotos,
 } from "@/lib/album/photo-ai";
 import { FlipBookAlbumViewer } from "@/components/FlipBookAlbumViewer";
+import {
+  CinematicReveal,
+  FloatingBokehField,
+  ScrollProgressBar,
+  ShimmerText,
+  SpotlightCard,
+} from "@/components/ui/MotionPrimitives";
 import type {
   AlbumProject,
   EventPublicPreview,
@@ -1159,6 +1166,10 @@ export function GuestQrClient() {
 
   return (
     <div className="relative min-h-screen overflow-x-clip bg-[#07090F] text-white">
+      {/* Cinema Scroll Progress Rail & Ambient Drifting Bokeh Particles */}
+      <ScrollProgressBar />
+      <FloatingBokehField />
+
       {/* Ambient Grand Aurora Background Orbs */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
         <motion.div
@@ -1201,8 +1212,8 @@ export function GuestQrClient() {
           <p className="mt-3 text-[11px] font-bold uppercase tracking-[0.28em] text-amber-300/90">
             {preview.studio_name}
           </p>
-          <h1 className="mt-1.5 text-3xl font-bold tracking-tight text-white sm:text-4xl">
-            {preview.event_name}
+          <h1 className="mt-1.5 text-3xl font-bold tracking-tight sm:text-5xl">
+            <ShimmerText>{preview.event_name}</ShimmerText>
           </h1>
           <p className="mt-1.5 text-xs text-slate-400">
             {preview.event_type} · {formatDate(preview.event_date)} · {preview.venue}
@@ -1594,15 +1605,12 @@ export function GuestQrClient() {
 
                     {/* Auto-Generated Collage & Framed Print Side-by-Side Showcase */}
                     {(autoCollageUrl || autoFrameUrl) && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 24 }}
-                        whileInView={{ opacity: 1, y: 0 }}
-                        viewport={{ once: true, amount: 0.15 }}
-                        transition={{ duration: 0.55, ease: EASE_LUXURY }}
-                        className="grid gap-5 lg:grid-cols-2"
-                      >
+                      <CinematicReveal className="grid gap-5 lg:grid-cols-2">
                         {autoCollageUrl && (
-                          <div className="overflow-hidden rounded-3xl border border-white/10 bg-white/[0.04] p-4 shadow-2xl backdrop-blur-xl">
+                          <SpotlightCard
+                            spotlightColor="rgba(16, 185, 129, 0.16)"
+                            className="rounded-3xl border border-white/10 bg-white/[0.04] p-4 shadow-2xl backdrop-blur-xl"
+                          >
                             <div className="mb-3 flex items-center justify-between gap-2">
                               <div>
                                 <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-emerald-300">
@@ -1635,11 +1643,14 @@ export function GuestQrClient() {
                               alt="Auto-created Collage"
                               className="aspect-[16/11] w-full rounded-2xl object-contain bg-black/30 shadow-lg"
                             />
-                          </div>
+                          </SpotlightCard>
                         )}
 
                         {autoFrameUrl && (
-                          <div className="overflow-hidden rounded-3xl border border-white/10 bg-white/[0.04] p-4 shadow-2xl backdrop-blur-xl">
+                          <SpotlightCard
+                            spotlightColor="rgba(251, 191, 36, 0.18)"
+                            className="rounded-3xl border border-white/10 bg-white/[0.04] p-4 shadow-2xl backdrop-blur-xl"
+                          >
                             <div className="mb-3 flex items-center justify-between gap-2">
                               <div>
                                 <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-amber-300">
@@ -1674,20 +1685,14 @@ export function GuestQrClient() {
                                 className="max-h-full w-auto rounded object-contain shadow-2xl"
                               />
                             </div>
-                          </div>
+                          </SpotlightCard>
                         )}
-                      </motion.div>
+                      </CinematicReveal>
                     )}
 
                     {/* Auto-Created Inline 3D Folding Album */}
                     {autoAlbum && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 24 }}
-                        whileInView={{ opacity: 1, y: 0 }}
-                        viewport={{ once: true, amount: 0.12 }}
-                        transition={{ duration: 0.55, ease: EASE_LUXURY }}
-                        className="overflow-hidden rounded-3xl border border-amber-400/30 bg-white/[0.04] p-4 shadow-2xl backdrop-blur-xl sm:p-5"
-                      >
+                      <CinematicReveal delay={0.05} className="overflow-hidden rounded-3xl border border-amber-400/30 bg-white/[0.04] p-4 shadow-2xl backdrop-blur-xl sm:p-5">
                         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-amber-300">
@@ -1803,18 +1808,17 @@ export function GuestQrClient() {
                           onViewIndexChange={setAutoAlbumViewIdx}
                           showBleedGuides={false}
                         />
-                      </motion.div>
+                      </CinematicReveal>
                     )}
 
                     {/* Auto-Playing Cinematic Memory Reel Card */}
                     {beautyRankedItems.length > 0 && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 24 }}
-                        whileInView={{ opacity: 1, y: 0 }}
-                        viewport={{ once: true, amount: 0.15 }}
-                        transition={{ duration: 0.55, ease: EASE_LUXURY }}
-                        className="overflow-hidden rounded-3xl border border-indigo-400/25 bg-white/[0.04] p-4 shadow-2xl backdrop-blur-xl sm:p-5"
-                      >
+                      <CinematicReveal delay={0.08}>
+                        <SpotlightCard
+                          spotlightColor="rgba(99, 102, 241, 0.18)"
+                          tilt={false}
+                          className="rounded-3xl border border-indigo-400/25 bg-white/[0.04] p-4 shadow-2xl backdrop-blur-xl sm:p-5"
+                        >
                         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-indigo-300">
@@ -1864,7 +1868,8 @@ export function GuestQrClient() {
                             );
                           })()}
                         </div>
-                      </motion.div>
+                        </SpotlightCard>
+                      </CinematicReveal>
                     )}
                   </motion.section>
                 )}

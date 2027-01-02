@@ -65,6 +65,16 @@ body {
   100% { background-position: 0% 50%; }
 }
 
+@keyframes lf-shimmer {
+  0% { background-position: 200% center; }
+  100% { background-position: -200% center; }
+}
+
+@keyframes lf-sheen {
+  0% { transform: translateX(-120%) skewX(-18deg); }
+  100% { transform: translateX(220%) skewX(-18deg); }
+}
+
 .lf-aurora-a { animation: lf-drift-a 16s ease-in-out infinite; }
 .lf-aurora-b { animation: lf-drift-b 20s ease-in-out infinite; }
 .lf-marquee-track { animation: lf-marquee 30s linear infinite; }

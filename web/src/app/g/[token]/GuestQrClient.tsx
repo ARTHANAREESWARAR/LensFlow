@@ -2,7 +2,10 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
+import { AnimatePresence, motion } from "framer-motion";
+import { createPortal } from "react-dom";
 import {
+  BookOpen,
   Camera,
   Check,
   Download,
@@ -17,6 +20,7 @@ import {
   ShieldAlert,
   Sparkles,
   Upload,
+  X,
 } from "lucide-react";
 import JSZip from "jszip";
 import { BRAND } from "@/config/brand";
@@ -28,8 +32,21 @@ import {
   matchSelfieAgainstPhotoDescriptors,
   type PhotoFaceMatch,
 } from "@/lib/ai/face-recognition";
+import {
+  classifyEventCategory,
+  exportAlbumToPdf,
+  generateAlbumDraft,
+} from "@/lib/album/engine";
+import {
+  analyzeSelectedPhotosMood,
+  matchBestStylesForPhotos,
+} from "@/lib/album/photo-ai";
+import { FlipBookAlbumViewer } from "@/components/FlipBookAlbumViewer";
 import type {
+  AlbumProject,
   EventPublicPreview,
+  EventRecord,
+  MediaAsset,
   PublishedGalleryItem,
 } from "@/lib/domain/types";
 import { formatDate, generateId } from "@/lib/utils";
@@ -86,6 +103,13 @@ export function GuestQrClient() {
   } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Automated Instant Guest Album state (created automatically after selfie match!)
+  const [guestAlbum, setGuestAlbum] = useState<AlbumProject | null>(null);
+  const [guestAlbumScope, setGuestAlbumScope] = useState<"matched" | "all" | null>(null);
+  const [buildingGuestAlbum, setBuildingGuestAlbum] = useState(false);
+  const [guestAlbumViewIdx, setGuestAlbumViewIdx] = useState(0);
+  const [exportingGuestPdf, setExportingGuestPdf] = useState(false);
 
   useEffect(() => {
     if (!token) return;
@@ -387,6 +411,108 @@ export function GuestQrClient() {
     !matchingBusy &&
     Object.keys(faceMatches).length > 0;
 
+  // ALL matched photos (regardless of active search/collection filter)
+  const matchedGalleryItems = useMemo(() => {
+    if (!hasActiveFaceResults) return [];
+    return galleryItems
+      .filter((item) => {
+        const match = faceMatches[item.media_asset_id];
+        return Boolean(match && match.faceCount > 0 && match.confidencePercent >= confidenceThreshold);
+      })
+      .sort(
+        (a, b) =>
+          (faceMatches[b.media_asset_id]?.confidencePercent ?? 0) -
+          (faceMatches[a.media_asset_id]?.confidencePercent ?? 0)
+      );
+  }, [hasActiveFaceResults, galleryItems, faceMatches, confidenceThreshold]);
+
+  // Strict privacy & UX rule: NEVER show downloads before selfie face match!
+  const downloadsUnlocked =
+    Boolean(preview?.access_policy.allow_downloads) && hasActiveFaceResults;
+
+  // Automatically create an instant AI 3D Folding Album for the guest!
+  const handleCreateGuestAlbum = async (scope: "matched" | "all") => {
+    if (!preview) return;
+    const sourceItems = scope === "matched" ? matchedGalleryItems : galleryItems;
+    if (sourceItems.length === 0) return;
+
+    setBuildingGuestAlbum(true);
+    setError(null);
+    try {
+      const pseudoEvent: EventRecord = {
+        id: preview.event_id,
+        studio_id: preview.studio_id,
+        name: preview.event_name,
+        event_type: preview.event_type,
+        event_date: preview.event_date,
+        venue: preview.venue,
+        client_name: preview.event_name,
+        status: "gallery_published",
+        collections: preview.collections,
+        assigned_members: [],
+        assigned_user_ids: [],
+        media_count: sourceItems.length,
+        storage_bytes_used: 0,
+        created_by_user_id: "guest",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+
+      const pseudoMedia: MediaAsset[] = sourceItems.map((it) => ({
+        id: it.media_asset_id,
+        studio_id: it.studio_id,
+        event_id: it.event_id,
+        collection_id: it.collection_id,
+        file_name: it.file_name,
+        content_type: "image/jpeg",
+        size_bytes: 0,
+        storage_path: "",
+        download_url: it.download_url,
+        thumbnail_url: it.thumbnail_url,
+        status: "ready",
+        uploaded_by_user_id: "guest",
+        uploaded_by_name: preview.studio_name,
+        created_at: it.published_at,
+        updated_at: it.published_at,
+      }));
+
+      // Step 1: Match occasion template automatically
+      const match = classifyEventCategory(pseudoEvent, pseudoMedia.length, []);
+      const bestTplId = match.templates[0]?.template.id ?? "wed_royal_maroon";
+
+      // Step 2: Analyze ACTUAL selected photo pixels to pick the #1 background style!
+      const mood = await analyzeSelectedPhotosMood(pseudoMedia);
+      const topStyle =
+        matchBestStylesForPhotos(mood, match.category, 1)[0]?.style.id ??
+        "ps_bokeh_blend";
+
+      // Step 3: Build optimal 1-to-30 slide album (zero repeats + 2-3 word quotes!)
+      const draft = generateAlbumDraft({
+        studioId: preview.studio_id,
+        event: pseudoEvent,
+        media: pseudoMedia,
+        aiResults: [],
+        templateId: bestTplId,
+        albumSize: "12x24",
+        pacingMode: "auto",
+        createdByUserId: "guest",
+      });
+
+      const styledDraft: AlbumProject = {
+        ...draft,
+        spreads: draft.spreads.map((sp) => ({ ...sp, art_style: topStyle })),
+      };
+
+      setGuestAlbum(styledDraft);
+      setGuestAlbumScope(scope);
+      setGuestAlbumViewIdx(0);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create instant album.");
+    } finally {
+      setBuildingGuestAlbum(false);
+    }
+  };
+
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = galleryItems.filter((item) => {
@@ -647,8 +773,7 @@ export function GuestQrClient() {
                   >
                     Withdraw consent
                   </button>
-                  {preview.access_policy.allow_downloads &&
-                    hasActiveFaceResults &&
+                  {downloadsUnlocked &&
                     filteredItems.length > 0 && (
                       <Button
                         size="sm"
@@ -670,6 +795,127 @@ export function GuestQrClient() {
                 </div>
               </Card>
             )}
+
+            {/* Animated Preview Mode Notice (BEFORE selfie matching — no downloads shown!) */}
+            {!hasActiveFaceResults && !matchingBusy && galleryItems.length > 0 && (
+              <motion.div
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200/80 bg-white px-4 py-3 text-xs text-slate-700 shadow-sm"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+                    <ScanFace className="h-3.5 w-3.5" />
+                  </span>
+                  <span>
+                    <strong>Preview Mode:</strong> Take a selfie or upload your photo above to unlock your matched photos, downloads &amp; instant AI album.
+                  </span>
+                </div>
+              </motion.div>
+            )}
+
+            {/* Smooth AI Face-Scanning Animation Overlay */}
+            <AnimatePresence>
+              {matchingBusy && (
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.3 }}
+                  className="overflow-hidden rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-950 via-slate-900 to-indigo-950 p-5 text-white shadow-lg"
+                >
+                  <div className="flex items-center gap-4">
+                    <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-indigo-500/20">
+                      <span className="absolute inset-0 animate-ping rounded-full bg-indigo-400/30" />
+                      <ScanFace className="relative h-6 w-6 text-indigo-300" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-bold">
+                        AI is matching your face across {galleryItems.length} event photos...
+                      </p>
+                      <p className="mt-0.5 text-xs text-indigo-200">
+                        {matchingStatus || "Running private 128-D neural recognition on your device."}
+                      </p>
+                      <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                        <div className="h-full w-2/3 animate-pulse rounded-full bg-gradient-to-r from-indigo-400 via-amber-400 to-emerald-400" />
+                      </div>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* AUTOMATED ALBUM SELECTION PROMPT (appears automatically after face matching!) */}
+            <AnimatePresence>
+              {hasActiveFaceResults && matchedGalleryItems.length > 0 && !guestAlbum && (
+                <motion.div
+                  initial={{ opacity: 0, y: 14, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+                  className="overflow-hidden rounded-2xl border border-amber-400/40 bg-gradient-to-br from-slate-950 via-[#1a1428] to-slate-900 p-5 text-white shadow-xl"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div>
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 ring-1 ring-emerald-400/30">
+                        <Sparkles className="h-3 w-3" /> {matchedGalleryItems.length} Matched Photo{matchedGalleryItems.length === 1 ? "" : "s"} Found!
+                      </span>
+                      <h3 className="mt-2 text-base font-bold">
+                        Create your instant AI 3D photo album?
+                      </h3>
+                      <p className="mt-1 text-xs text-slate-300">
+                        AI automatically chooses the best occasion template, matching bokeh background &amp; poetic 2–3 word quotes — no manual steps needed.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      disabled={buildingGuestAlbum}
+                      onClick={() => handleCreateGuestAlbum("matched")}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-amber-400/60 bg-gradient-to-r from-amber-500/20 to-indigo-500/20 px-4 py-3 text-left transition hover:scale-[1.01] hover:border-amber-300 disabled:opacity-60"
+                    >
+                      <div>
+                        <p className="text-sm font-bold text-white">
+                          Only My Matched Photos
+                        </p>
+                        <p className="text-[11px] text-amber-200/90">
+                          {matchedGalleryItems.length} photo{matchedGalleryItems.length === 1 ? "" : "s"} featuring you
+                        </p>
+                      </div>
+                      {buildingGuestAlbum ? (
+                        <Loader2 className="h-5 w-5 animate-spin text-amber-300" />
+                      ) : (
+                        <BookOpen className="h-5 w-5 text-amber-300" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={buildingGuestAlbum}
+                      onClick={() => handleCreateGuestAlbum("all")}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-3 text-left transition hover:scale-[1.01] hover:border-white/35 hover:bg-white/10 disabled:opacity-60"
+                    >
+                      <div>
+                        <p className="text-sm font-bold text-white">
+                          All Event Photos
+                        </p>
+                        <p className="text-[11px] text-slate-300">
+                          Full {galleryItems.length}-photo event story album
+                        </p>
+                      </div>
+                      {buildingGuestAlbum ? (
+                        <Loader2 className="h-5 w-5 animate-spin text-slate-300" />
+                      ) : (
+                        <Sparkles className="h-5 w-5 text-indigo-300" />
+                      )}
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             {/* Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -721,7 +967,7 @@ export function GuestQrClient() {
                     className="pl-8 py-1.5 text-xs"
                   />
                 </div>
-                {preview.access_policy.allow_downloads &&
+                {downloadsUnlocked &&
                   filteredItems.length > 0 && (
                     <Button
                       size="sm"
@@ -729,11 +975,7 @@ export function GuestQrClient() {
                       onClick={() =>
                         handleDownloadAllZip(
                           filteredItems,
-                          favouritesOnly
-                            ? "favourites"
-                            : matchingMode === "selfie" && selfieSelected
-                            ? "matched-photos"
-                            : "gallery-photos"
+                          favouritesOnly ? "favourites" : "matched-photos"
                         )
                       }
                     >
@@ -746,9 +988,7 @@ export function GuestQrClient() {
                         ? `Zipping ${downloadProgress.done}/${downloadProgress.total}...`
                         : favouritesOnly
                         ? `Download Favourites (${filteredItems.length})`
-                        : hasActiveFaceResults
-                        ? `Download All Matched (${filteredItems.length})`
-                        : `Download All (${filteredItems.length})`}
+                        : `Download All Matched (${filteredItems.length})`}
                     </Button>
                   )}
                 {preview.access_policy.allow_sharing && (
@@ -794,16 +1034,26 @@ export function GuestQrClient() {
               </Card>
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {filteredItems.map((item) => {
+                {filteredItems.map((item, idx) => {
                   const isFav = favourites.has(item.media_asset_id);
                   const isReported = reportedIds.has(item.media_asset_id);
                   return (
-                    <Card key={item.id} className="overflow-hidden">
-                      <div className="relative aspect-[4/3] bg-slate-100">
+                    <motion.div
+                      key={item.id}
+                      initial={{ opacity: 0, y: 14, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      transition={{
+                        duration: 0.32,
+                        delay: Math.min(idx * 0.035, 0.35),
+                        ease: [0.22, 1, 0.36, 1],
+                      }}
+                    >
+                    <Card className="group overflow-hidden transition-shadow duration-300 hover:shadow-lg">
+                      <div className="relative aspect-[4/3] overflow-hidden bg-slate-100">
                         <img
                           src={item.thumbnail_url}
                           alt={item.file_name}
-                          className="h-full w-full object-cover"
+                          className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
                         />
                         {hasActiveFaceResults && faceMatches[item.media_asset_id] && (
                           <span className="absolute left-2.5 top-2.5 rounded-full bg-emerald-600/95 px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-sm">
@@ -830,7 +1080,7 @@ export function GuestQrClient() {
                           </p>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
-                          {preview.access_policy.allow_downloads && (item.download_url || item.thumbnail_url) && (
+                          {downloadsUnlocked && (item.download_url || item.thumbnail_url) && (
                             <button
                               type="button"
                               onClick={() => {
@@ -863,6 +1113,7 @@ export function GuestQrClient() {
                         </div>
                       </div>
                     </Card>
+                    </motion.div>
                   );
                 })}
               </div>
@@ -881,6 +1132,154 @@ export function GuestQrClient() {
           Powered by {BRAND.name} · Event-scoped private access
         </p>
       </div>
+
+      {/* Live Instant 3D Folding Album Modal for Guest */}
+      {guestAlbum &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[200] flex flex-col bg-[#09090b]/96 p-4 backdrop-blur-md sm:p-6">
+            <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 pb-4 text-white">
+              <div>
+                <h3 className="text-base font-bold sm:text-lg">
+                  {guestAlbum.title}
+                </h3>
+                <p className="text-xs text-slate-300">
+                  {guestAlbumScope === "matched"
+                    ? "Created automatically from your matched photos"
+                    : "Created automatically from all event photos"}{" "}
+                  · {guestAlbum.spreads.length} slide{guestAlbum.spreads.length === 1 ? "" : "s"}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {downloadsUnlocked && (
+                  <Button
+                    size="sm"
+                    disabled={exportingGuestPdf}
+                    onClick={async () => {
+                      setExportingGuestPdf(true);
+                      try {
+                        const pdfMedia: MediaAsset[] = (
+                          guestAlbumScope === "matched"
+                            ? matchedGalleryItems
+                            : galleryItems
+                        ).map((it) => ({
+                          id: it.media_asset_id,
+                          studio_id: it.studio_id,
+                          event_id: it.event_id,
+                          collection_id: it.collection_id,
+                          file_name: it.file_name,
+                          content_type: "image/jpeg",
+                          size_bytes: 0,
+                          storage_path: "",
+                          download_url: it.download_url,
+                          thumbnail_url: it.thumbnail_url,
+                          status: "ready",
+                          uploaded_by_user_id: "guest",
+                          uploaded_by_name: preview.studio_name,
+                          created_at: it.published_at,
+                          updated_at: it.published_at,
+                        }));
+                        await exportAlbumToPdf(
+                          guestAlbum,
+                          pdfMedia,
+                          preview.studio_name,
+                          false
+                        );
+                      } finally {
+                        setExportingGuestPdf(false);
+                      }
+                    }}
+                    className="bg-amber-500 text-slate-950 hover:bg-amber-400"
+                  >
+                    {exportingGuestPdf ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
+                    {exportingGuestPdf ? "Building PDF..." : "Download PDF"}
+                  </Button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setGuestAlbum(null)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20"
+                >
+                  <X className="h-4 w-4" /> Close
+                </button>
+              </div>
+            </div>
+
+            <div className="mx-auto min-h-0 w-full max-w-6xl flex-1 overflow-y-auto">
+              <FlipBookAlbumViewer
+                album={guestAlbum}
+                event={{
+                  id: preview.event_id,
+                  studio_id: preview.studio_id,
+                  name: preview.event_name,
+                  event_type: preview.event_type,
+                  event_date: preview.event_date,
+                  venue: preview.venue,
+                  client_name: preview.event_name,
+                  status: "gallery_published",
+                  collections: preview.collections,
+                  assigned_members: [],
+                  assigned_user_ids: [],
+                  media_count: galleryItems.length,
+                  storage_bytes_used: 0,
+                  created_by_user_id: "guest",
+                  created_at: new Date().toISOString(),
+                  updated_at: new Date().toISOString(),
+                }}
+                studioName={preview.studio_name}
+                media={galleryItems.map((it) => ({
+                  id: it.media_asset_id,
+                  studio_id: it.studio_id,
+                  event_id: it.event_id,
+                  collection_id: it.collection_id,
+                  file_name: it.file_name,
+                  content_type: "image/jpeg",
+                  size_bytes: 0,
+                  storage_path: "",
+                  download_url: it.download_url,
+                  thumbnail_url: it.thumbnail_url,
+                  status: "ready",
+                  uploaded_by_user_id: "guest",
+                  uploaded_by_name: preview.studio_name,
+                  created_at: it.published_at,
+                  updated_at: it.published_at,
+                }))}
+                mediaById={
+                  new Map(
+                    galleryItems.map((it) => [
+                      it.media_asset_id,
+                      {
+                        id: it.media_asset_id,
+                        studio_id: it.studio_id,
+                        event_id: it.event_id,
+                        collection_id: it.collection_id,
+                        file_name: it.file_name,
+                        content_type: "image/jpeg",
+                        size_bytes: 0,
+                        storage_path: "",
+                        download_url: it.download_url,
+                        thumbnail_url: it.thumbnail_url,
+                        status: "ready",
+                        uploaded_by_user_id: "guest",
+                        uploaded_by_name: preview.studio_name,
+                        created_at: it.published_at,
+                        updated_at: it.published_at,
+                      },
+                    ])
+                  )
+                }
+                viewIndex={guestAlbumViewIdx}
+                onViewIndexChange={setGuestAlbumViewIdx}
+                showBleedGuides={false}
+              />
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

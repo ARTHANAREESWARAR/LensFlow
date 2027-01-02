@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import QRCode from "qrcode";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
   Ban,
@@ -13,12 +14,15 @@ import {
   ExternalLink,
   QrCode,
   RefreshCw,
+  Sparkles,
   Trash2,
   UploadCloud,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { AIIntelligenceTab } from "@/components/AIIntelligenceTab";
 import { AlbumDesignerTab } from "@/components/AlbumDesignerTab";
+import { autoEnhanceImageDataUrl } from "@/lib/ai/enhance";
+import { analyzeMediaAsset } from "@/lib/ai/analyzer";
 import {
   Button,
   Card,
@@ -55,7 +59,8 @@ interface UploadItem {
   fileName: string;
   size: number;
   progress: number;
-  status: "uploading" | "done" | "error";
+  status: "uploading" | "enhancing" | "done" | "error";
+  adjustments?: string[];
   error?: string;
 }
 
@@ -233,6 +238,27 @@ export function EventDetailClient() {
         });
         const { storagePath, downloadUrl } = await handle.promise;
         const isInline = downloadUrl.startsWith("data:");
+
+        // Step 2: AUTOMATIC AI Photo Enhancement (zero extra clicks!)
+        setUploads((prev) =>
+          prev.map((u) =>
+            u.id === tempId
+              ? { ...u, progress: 100, status: "enhancing" }
+              : u
+          )
+        );
+
+        let finalImageUrl = downloadUrl;
+        let appliedAdjustments: string[] = [];
+        if (isInline) {
+          const enhanced = await autoEnhanceImageDataUrl(downloadUrl);
+          if (enhanced.wasEnhanced) {
+            finalImageUrl = enhanced.dataUrl;
+            appliedAdjustments = enhanced.appliedAdjustments;
+          }
+        }
+
+        const finalIsInline = finalImageUrl.startsWith("data:");
         const asset = await repos.media.create({
           studio_id: activeStudio.id,
           event_id: event.id,
@@ -241,18 +267,36 @@ export function EventDetailClient() {
           content_type: file.type,
           size_bytes: file.size,
           storage_path: storagePath,
-          download_url: isInline ? undefined : downloadUrl,
-          thumbnail_url: downloadUrl,
-          status: "queued",
+          download_url: finalIsInline ? undefined : finalImageUrl,
+          thumbnail_url: finalImageUrl,
+          status: "ready",
           uploaded_by_user_id: profile.id,
           uploaded_by_name: profile.display_name,
         });
 
-        // Auto-publish newly uploaded photos directly to the active Guest QR gallery
-        // so guests scanning the QR always see every saved photo without extra clicks.
+        // Step 3: AUTOMATIC AI Quality & Scene Analysis
+        const colName =
+          event.collections.find((c) => c.id === colId)?.name ?? "Highlights";
+        const aiResult = await analyzeMediaAsset({
+          asset,
+          collectionName: colName,
+        }).catch(() => null);
+
+        if (aiResult) {
+          await repos.aiResults
+            .upsert({
+              ...aiResult,
+              review_status: "approved",
+              published_to_gallery: Boolean(autoPublishToQr && activeQr),
+              notes: appliedAdjustments.length
+                ? `Auto-enhanced: ${appliedAdjustments.join(", ")}`
+                : undefined,
+            })
+            .catch(() => {});
+        }
+
+        // Step 4: Auto-publish enhanced photo directly to the active Guest QR gallery
         if (autoPublishToQr && activeQr && can("galleries:publish")) {
-          const colName =
-            event.collections.find((c) => c.id === colId)?.name ?? "Highlights";
           await repos.gallery
             .publishItem({
               id: `${event.id}_${asset.id}`,
@@ -263,15 +307,15 @@ export function EventDetailClient() {
               collection_id: asset.collection_id,
               collection_name: colName,
               file_name: asset.file_name,
-              thumbnail_url: downloadUrl,
+              thumbnail_url: finalImageUrl,
               download_url:
-                activeQr.access_policy.allow_downloads && !isInline
-                  ? downloadUrl
+                activeQr.access_policy.allow_downloads && !finalIsInline
+                  ? finalImageUrl
                   : undefined,
-              suggested_scene: "Candid",
-              tags: [colName.toLowerCase(), "event"],
-              quality_score: 80,
-              estimated_faces: 1,
+              suggested_scene: aiResult?.suggested_scene ?? "Candid",
+              tags: aiResult?.tags ?? [colName.toLowerCase(), "event"],
+              quality_score: aiResult?.quality_score ?? 82,
+              estimated_faces: aiResult?.estimated_faces ?? 1,
               published_at: new Date().toISOString(),
             })
             .catch((err) => console.warn("Auto-publish skipped:", err));
@@ -285,7 +329,11 @@ export function EventDetailClient() {
           action: "media.uploaded",
           target_type: "media_asset",
           target_id: asset.id,
-          metadata: { file_name: asset.file_name, size_bytes: asset.size_bytes },
+          metadata: {
+            file_name: asset.file_name,
+            size_bytes: asset.size_bytes,
+            ai_enhanced: appliedAdjustments.length > 0,
+          },
         });
 
         setMedia((prev) => [asset, ...prev]);
@@ -300,7 +348,14 @@ export function EventDetailClient() {
         );
         setUploads((prev) =>
           prev.map((u) =>
-            u.id === tempId ? { ...u, progress: 100, status: "done" } : u
+            u.id === tempId
+              ? {
+                  ...u,
+                  progress: 100,
+                  status: "done",
+                  adjustments: appliedAdjustments,
+                }
+              : u
           )
         );
       } catch (err) {
@@ -580,27 +635,37 @@ export function EventDetailClient() {
         </div>
       )}
 
-      {/* Tabs */}
-      <div className="mt-6 flex gap-1 border-b border-slate-200">
+      {/* Animated Tabs with Smooth Shared Underline */}
+      <div className="mt-6 flex gap-1 overflow-x-auto border-b border-slate-200">
         {[
           { id: "media", label: `Media Library (${media.length})` },
           { id: "ai", label: "AI Intelligence" },
           { id: "album", label: "AI Album Designer" },
           { id: "qr", label: "Guest QR Access" },
           { id: "details", label: "Collections & Team" },
-        ].map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setTab(t.id as typeof tab)}
-            className={`border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
-              tab === t.id
-                ? "border-indigo-600 text-indigo-700"
-                : "border-transparent text-slate-500 hover:text-slate-800"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+        ].map((t) => {
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id as typeof tab)}
+              className={`relative shrink-0 px-4 py-2.5 text-sm font-medium transition-colors ${
+                active
+                  ? "text-indigo-700"
+                  : "text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              {t.label}
+              {active && (
+                <motion.span
+                  layoutId="event-tab-underline"
+                  transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                  className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-indigo-600"
+                />
+              )}
+            </button>
+          );
+        })}
       </div>
 
       {/* MEDIA TAB */}
@@ -675,42 +740,69 @@ export function EventDetailClient() {
 
               {uploads.length > 0 && (
                 <div className="mt-4 space-y-2">
-                  {uploads.slice(0, 8).map((u) => (
-                    <div
-                      key={u.id}
-                      className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate font-medium text-slate-800">
-                          {u.fileName} ({formatBytes(u.size)})
-                        </span>
-                        <span
-                          className={
-                            u.status === "error"
-                              ? "text-rose-600 font-medium"
+                  <AnimatePresence initial={false}>
+                    {uploads.slice(0, 8).map((u) => (
+                      <motion.div
+                        key={u.id}
+                        initial={{ opacity: 0, y: -8, scale: 0.99 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: 6 }}
+                        transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                        className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs shadow-sm"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate font-medium text-slate-800">
+                            {u.fileName} ({formatBytes(u.size)})
+                          </span>
+                          <span
+                            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                              u.status === "error"
+                                ? "bg-rose-50 text-rose-700"
+                                : u.status === "done"
+                                ? "bg-emerald-50 text-emerald-700"
+                                : u.status === "enhancing"
+                                ? "bg-amber-50 text-amber-700"
+                                : "bg-indigo-50 text-indigo-700"
+                            }`}
+                          >
+                            {u.status === "enhancing" && (
+                              <Sparkles className="h-3 w-3 animate-pulse" />
+                            )}
+                            {u.status === "error"
+                              ? "Failed"
                               : u.status === "done"
-                              ? "text-emerald-600 font-medium"
-                              : "text-indigo-600 font-medium"
-                          }
-                        >
-                          {u.status === "error"
-                            ? "Failed"
-                            : u.status === "done"
-                            ? "Uploaded"
-                            : `${u.progress}%`}
-                        </span>
-                      </div>
-                      {u.status === "uploading" && (
-                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
-                          <div
-                            className="h-full bg-indigo-600 transition-all"
-                            style={{ width: `${u.progress}%` }}
-                          />
+                              ? "Enhanced & Published"
+                              : u.status === "enhancing"
+                              ? "AI Enhancing..."
+                              : `Uploading ${u.progress}%`}
+                          </span>
                         </div>
-                      )}
-                      {u.error && <p className="mt-1 text-rose-600">{u.error}</p>}
-                    </div>
-                  ))}
+                        {(u.status === "uploading" || u.status === "enhancing") && (
+                          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                            <motion.div
+                              initial={false}
+                              animate={{
+                                width: u.status === "enhancing" ? "100%" : `${u.progress}%`,
+                              }}
+                              transition={{ duration: 0.35, ease: "easeOut" }}
+                              className={`h-full ${
+                                u.status === "enhancing"
+                                  ? "bg-gradient-to-r from-indigo-500 via-amber-400 to-emerald-500 animate-pulse"
+                                  : "bg-indigo-600"
+                              }`}
+                            />
+                          </div>
+                        )}
+                        {u.status === "done" && u.adjustments && u.adjustments.length > 0 && (
+                          <p className="mt-1.5 flex items-center gap-1 text-[10px] font-medium text-emerald-700">
+                            <Sparkles className="h-3 w-3 shrink-0" />
+                            Auto AI: {u.adjustments.join(" · ")}
+                          </p>
+                        )}
+                        {u.error && <p className="mt-1 text-rose-600">{u.error}</p>}
+                      </motion.div>
+                    ))}
+                  </AnimatePresence>
                 </div>
               )}
             </Card>

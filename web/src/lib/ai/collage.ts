@@ -4,6 +4,12 @@
  * Pure client-side HTML5 Canvas generators — $0 free tier, instant, high quality.
  */
 
+import {
+  computeSmartCropRect,
+  detectSmartFocusPoint,
+  type SmartFocusPoint,
+} from "@/lib/album/face-crop";
+
 export type BackgroundEnhanceMode =
   | "natural"
   | "soft_bokeh"
@@ -145,30 +151,43 @@ export const COLLAGE_THEMES: {
   },
 ];
 
-function drawCoverImage(
+function drawSmartCoverImage(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
   x: number,
   y: number,
   w: number,
-  h: number
+  h: number,
+  focus: SmartFocusPoint
 ) {
   const natW = img.naturalWidth || 1;
   const natH = img.naturalHeight || 1;
   const natRatio = natW / natH;
   const boxRatio = w / h;
-  let sx = 0;
-  let sy = 0;
-  let sw = natW;
-  let sh = natH;
-  if (natRatio > boxRatio) {
-    sw = natH * boxRatio;
-    sx = (natW - sw) / 2;
-  } else {
-    sh = natW / boxRatio;
-    // Slight upper-center bias preserves heads/faces
-    sy = (natH - sh) * 0.25;
+  const mismatch = Math.max(natRatio / boxRatio, boxRatio / natRatio);
+
+  if (mismatch > 2.05) {
+    // Extreme tall/wide photo: soft blurred echo backdrop + uncropped fit so ZERO face/body is ever lost!
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    ctx.filter = "blur(18px) brightness(0.7)";
+    const bgScale = Math.max(w / natW, h / natH) * 1.1;
+    const bw = natW * bgScale;
+    const bh = natH * bgScale;
+    ctx.drawImage(img, x + (w - bw) / 2, y + (h - bh) / 2, bw, bh);
+    ctx.filter = "none";
+
+    const fitScale = Math.min(w / natW, h / natH);
+    const fw = natW * fitScale;
+    const fh = natH * fitScale;
+    ctx.drawImage(img, x + (w - fw) / 2, y + (h - fh) / 2, fw, fh);
+    ctx.restore();
+    return;
   }
+
+  const { sx, sy, sw, sh } = computeSmartCropRect(natW, natH, w, h, focus);
   ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
 
@@ -249,15 +268,24 @@ export async function renderCollageDataUrl(params: {
     }
   }
 
-  const imgs = await Promise.all(imageUrls.map((u) => loadImg(u)));
-  const validImgs = imgs.filter((x): x is HTMLImageElement => Boolean(x));
+  const imgs = await Promise.all(
+    imageUrls.map(async (u, i) => {
+      const img = await loadImg(u);
+      if (!img) return null;
+      const focus = await detectSmartFocusPoint(`collage_${i}_${u.slice(-24)}`, img);
+      return { img, focus };
+    })
+  );
+  const validImgs = imgs.filter(
+    (x): x is { img: HTMLImageElement; focus: SmartFocusPoint } => Boolean(x)
+  );
 
   rects.forEach((rect, idx) => {
     ctx.fillStyle = palette.frame;
     ctx.fillRect(rect.x - 4, rect.y - 4, rect.w + 8, rect.h + 8);
-    const img = validImgs[idx % Math.max(1, validImgs.length)];
-    if (img) {
-      drawCoverImage(ctx, img, rect.x, rect.y, rect.w, rect.h);
+    const entry = validImgs[idx % Math.max(1, validImgs.length)];
+    if (entry) {
+      drawSmartCoverImage(ctx, entry.img, rect.x, rect.y, rect.w, rect.h, entry.focus);
     }
   });
 

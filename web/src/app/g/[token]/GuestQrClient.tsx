@@ -1190,7 +1190,7 @@ export function GuestQrClient() {
       </div>
 
       <div
-        className={`relative z-10 mx-auto px-4 py-8 sm:py-10 ${
+        className={`relative z-10 mx-auto px-4 pb-24 pt-7 sm:px-6 sm:pt-10 ${
           view === "gallery" ? "max-w-6xl" : "max-w-3xl"
         }`}
       >
@@ -1362,18 +1362,23 @@ export function GuestQrClient() {
                     </div>
                   </div>
 
-                  <label className="mt-4 flex cursor-pointer items-start gap-2.5 text-xs text-slate-200">
+                  <label className="mt-4 flex cursor-pointer items-center gap-2.5 text-xs text-slate-200">
                     <input
                       type="checkbox"
                       checked={consentChecked}
                       onChange={(e) => setConsentChecked(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 rounded border-white/30 bg-white/10 text-amber-400 accent-amber-400"
+                      className="h-4 w-4 shrink-0 cursor-pointer rounded border border-white/30 bg-slate-900/90 accent-amber-400 focus:ring-2 focus:ring-amber-400/50"
+                      style={{ colorScheme: "dark" }}
                     />
                     <span>I consent to private event-scoped face matching.</span>
                   </label>
 
                   <Button
-                    className="mt-4 w-full bg-gradient-to-r from-amber-500 via-indigo-500 to-indigo-600 text-white shadow-lg shadow-indigo-500/25 hover:opacity-95"
+                    className={`mt-4 w-full font-semibold transition-all ${
+                      consentChecked
+                        ? "bg-gradient-to-r from-indigo-500 via-violet-500 to-fuchsia-500 text-white shadow-lg shadow-indigo-500/30 hover:opacity-95"
+                        : "bg-white/10 text-slate-300 ring-1 ring-white/15 hover:bg-white/15 disabled:opacity-100"
+                    }`}
                     disabled={!consentChecked || submitting}
                     onClick={handleAcceptConsent}
                   >
@@ -1433,12 +1438,12 @@ export function GuestQrClient() {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex w-full flex-wrap items-center justify-between gap-2.5 lg:w-auto lg:justify-end">
                     <label
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold shadow-lg transition ${
+                      className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold shadow-lg transition sm:flex-none ${
                         matchingBusy
                           ? "cursor-wait bg-indigo-500/50 text-white"
-                          : "cursor-pointer bg-gradient-to-r from-amber-500 to-indigo-500 text-white hover:scale-[1.02]"
+                          : "cursor-pointer bg-gradient-to-r from-indigo-500 via-violet-500 to-fuchsia-500 text-white hover:scale-[1.02]"
                       }`}
                     >
                       {matchingBusy ? (
@@ -1467,8 +1472,8 @@ export function GuestQrClient() {
                       />
                     </label>
 
-                    <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-[11px] text-slate-300">
-                      <span>Match {confidenceThreshold}%</span>
+                    <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[11px] text-slate-300">
+                      <span className="whitespace-nowrap">Match {confidenceThreshold}%</span>
                       <input
                         type="range"
                         min={40}
@@ -1877,16 +1882,16 @@ export function GuestQrClient() {
 
               {/* Feature #16: AI Photo Recommendations Strip */}
               {recommendedItems.length >= 3 && (
-                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 backdrop-blur-xl">
-                  <div className="mb-3 flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-amber-300">
+                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 backdrop-blur-xl sm:p-5">
+                  <div className="mb-3.5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] font-bold uppercase tracking-[0.2em] text-amber-300">
                       <Star className="h-3.5 w-3.5 fill-current" /> AI Picks For You
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={openCollageMaker}
-                        className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-white/20"
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-white/10 px-3 py-1 text-[10px] font-semibold text-white transition hover:bg-white/20"
                       >
                         <LayoutGrid className="h-3 w-3" /> Collage
                       </button>
@@ -1897,35 +1902,41 @@ export function GuestQrClient() {
                           setVideoSlideIdx(0);
                           setVideoOpen(true);
                         }}
-                        className="inline-flex items-center gap-1 rounded-full bg-indigo-500/25 px-2.5 py-1 text-[10px] font-semibold text-indigo-200 ring-1 ring-indigo-400/30 hover:bg-indigo-500/40"
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-indigo-500/25 px-3 py-1 text-[10px] font-semibold text-indigo-200 ring-1 ring-indigo-400/30 transition hover:bg-indigo-500/40"
                       >
                         <Film className="h-3 w-3" /> Memory Video
                       </button>
                       <button
                         type="button"
                         onClick={() => openFrameDesigner()}
-                        className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2.5 py-1 text-[10px] font-semibold text-amber-200 ring-1 ring-amber-400/30 hover:bg-amber-400/30"
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-400/20 px-3 py-1 text-[10px] font-semibold text-amber-200 ring-1 ring-amber-400/30 transition hover:bg-amber-400/30"
                       >
                         <Frame className="h-3 w-3" /> Frame
                       </button>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     {recommendedItems.map((it) => (
                       <button
                         key={`rec-${it.id}`}
                         type="button"
                         onClick={() => openEnhancePreview(it)}
-                        className="group relative aspect-[4/3] overflow-hidden rounded-xl border border-white/10 bg-black/40 text-left transition hover:border-amber-400/60"
+                        className="group relative aspect-[4/3] overflow-hidden rounded-xl border border-white/10 bg-[#0a0e19] text-left transition hover:border-amber-400/60"
                       >
                         <img
                           src={it.thumbnail_url}
-                          alt={it.file_name}
-                          className="h-full w-full object-cover object-top transition duration-500 group-hover:scale-105"
+                          alt=""
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-30 blur-lg"
                         />
-                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent p-2">
+                        <img
+                          src={it.thumbnail_url}
+                          alt={it.file_name}
+                          className="relative h-full w-full object-contain transition duration-500 group-hover:scale-105"
+                        />
+                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent px-2.5 pb-2 pt-5">
                           <p className="truncate text-[10px] font-semibold text-white">
-                            {it.suggested_scene} · {it.quality_score ?? 80}pt
+                            {it.collection_name} · {it.quality_score ?? 80}pt
                           </p>
                         </div>
                       </button>
@@ -1934,9 +1945,9 @@ export function GuestQrClient() {
                 </div>
               )}
 
-              {/* Smart Discovery Filter Bar (Modules 01 & 04: P1 + P2 Special Moments + Timeline Toggle) */}
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] p-1 backdrop-blur-xl">
+              {/* Smart Discovery Filter Bar (Clean responsive rows on Desktop, Tablet & Mobile) */}
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                <div className="flex flex-nowrap items-center gap-1 overflow-x-auto rounded-2xl border border-white/10 bg-white/[0.04] p-1 backdrop-blur-xl sm:flex-wrap sm:rounded-full">
                   {(
                     [
                       {
@@ -1959,7 +1970,7 @@ export function GuestQrClient() {
                         key={tab.id}
                         type="button"
                         onClick={() => setSmartFilter(tab.id)}
-                        className={`relative inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                        className={`relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-semibold transition sm:rounded-full ${
                           active ? "text-slate-950" : "text-slate-300 hover:text-white"
                         }`}
                       >
@@ -1967,7 +1978,7 @@ export function GuestQrClient() {
                           <motion.span
                             layoutId="guest-pillar-pill"
                             transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                            className="absolute inset-0 rounded-full bg-amber-400 shadow"
+                            className="absolute inset-0 rounded-xl bg-amber-400 shadow sm:rounded-full"
                           />
                         )}
                         <Icon className="relative h-3.5 w-3.5" />
@@ -1977,58 +1988,61 @@ export function GuestQrClient() {
                   })}
                 </div>
 
-                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-                  {/* Feature #4: Grid / Memory Timeline Toggle */}
-                  <div className="inline-flex rounded-lg border border-white/15 bg-white/[0.05] p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setDisplayLayout("grid")}
-                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
-                        displayLayout === "grid"
-                          ? "bg-amber-400 text-slate-950"
-                          : "text-slate-300 hover:text-white"
-                      }`}
-                    >
-                      <LayoutGrid className="h-3 w-3" /> Grid
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDisplayLayout("timeline")}
-                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
-                        displayLayout === "timeline"
-                          ? "bg-amber-400 text-slate-950"
-                          : "text-slate-300 hover:text-white"
-                      }`}
-                    >
-                      <Clock className="h-3 w-3" /> Timeline
-                    </button>
+                <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+                  <div className="flex items-center justify-between gap-2 sm:justify-start">
+                    {/* Feature #4: Grid / Memory Timeline Toggle */}
+                    <div className="inline-flex rounded-lg border border-white/15 bg-white/[0.05] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setDisplayLayout("grid")}
+                        className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                          displayLayout === "grid"
+                            ? "bg-amber-400 text-slate-950"
+                            : "text-slate-300 hover:text-white"
+                        }`}
+                      >
+                        <LayoutGrid className="h-3 w-3" /> Grid
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDisplayLayout("timeline")}
+                        className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                          displayLayout === "timeline"
+                            ? "bg-amber-400 text-slate-950"
+                            : "text-slate-300 hover:text-white"
+                        }`}
+                      >
+                        <Clock className="h-3 w-3" /> Timeline
+                      </button>
+                    </div>
+
+                    {preview.access_policy.allow_sharing && (
+                      <button
+                        type="button"
+                        onClick={handleShare}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3 py-2 text-xs font-semibold text-white hover:bg-white/15 sm:order-last"
+                      >
+                        {copiedShare ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Share2 className="h-3.5 w-3.5" />}
+                        {copiedShare ? "Copied" : "Share"}
+                      </button>
+                    )}
                   </div>
 
-                  <div className="relative flex-1 sm:w-52">
+                  <div className="relative w-full sm:w-56">
                     <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
                     <Input
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
                       placeholder='Try "family", "night"...'
-                      className="border-white/15 bg-white/[0.06] py-1.5 pl-8 text-xs text-white placeholder-slate-400 focus:border-amber-400"
+                      className="w-full border-white/15 bg-white/[0.06] py-2 pl-8 text-xs text-white placeholder-slate-400 focus:border-amber-400"
                     />
                   </div>
-                  {preview.access_policy.allow_sharing && (
-                    <button
-                      type="button"
-                      onClick={handleShare}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3 py-2 text-xs font-semibold text-white hover:bg-white/15"
-                    >
-                      {copiedShare ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Share2 className="h-3.5 w-3.5" />}
-                      {copiedShare ? "Copied" : "Share"}
-                    </button>
-                  )}
                 </div>
               </div>
 
               {/* Feature #3: Natural Language Quick-Search Chips */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap">
+                <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                   AI Search:
                 </span>
                 {NL_SEARCH_SUGGESTIONS.map((chip) => (
@@ -2036,7 +2050,7 @@ export function GuestQrClient() {
                     key={chip}
                     type="button"
                     onClick={() => setSearch(search === chip ? "" : chip)}
-                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium transition ${
+                    className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10px] font-medium transition ${
                       search === chip
                         ? "bg-indigo-500 text-white"
                         : "bg-white/[0.05] text-slate-400 hover:bg-white/10 hover:text-white"
@@ -2049,10 +2063,10 @@ export function GuestQrClient() {
 
               {/* Collection Sub-Chips */}
               {preview.collections.length > 1 && (
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap">
                   <button
                     onClick={() => setActiveCollection("all")}
-                    className={`rounded-full px-3 py-1 text-[11px] font-medium transition ${
+                    className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-medium transition ${
                       activeCollection === "all"
                         ? "bg-white/20 text-white"
                         : "bg-white/[0.04] text-slate-400 hover:text-white"
@@ -2064,7 +2078,7 @@ export function GuestQrClient() {
                     <button
                       key={c.id}
                       onClick={() => setActiveCollection(c.id)}
-                      className={`rounded-full px-3 py-1 text-[11px] font-medium transition ${
+                      className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-medium transition ${
                         activeCollection === c.id
                           ? "bg-white/20 text-white"
                           : "bg-white/[0.04] text-slate-400 hover:text-white"
@@ -2157,11 +2171,17 @@ export function GuestQrClient() {
                         }}
                         className="group overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] shadow-xl backdrop-blur-xl transition-all hover:border-amber-400/40 hover:shadow-2xl"
                       >
-                        <div className="relative aspect-[4/3] overflow-hidden bg-black/40">
+                        <div className="relative aspect-[4/3] overflow-hidden bg-[#0a0e19]">
+                          <img
+                            src={item.thumbnail_url}
+                            alt=""
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-30 blur-xl"
+                          />
                           <img
                             src={item.thumbnail_url}
                             alt={item.file_name}
-                            className="h-full w-full object-cover object-top transition-transform duration-700 ease-out group-hover:scale-[1.05]"
+                            className="relative h-full w-full object-contain transition-transform duration-700 ease-out group-hover:scale-[1.04]"
                           />
                           <div className="absolute left-2.5 top-2.5 flex flex-wrap gap-1.5">
                             {hasActiveFaceResults && match && (
@@ -2194,7 +2214,10 @@ export function GuestQrClient() {
                         <div className="flex items-center justify-between gap-2 p-3">
                           <div className="min-w-0">
                             <p className="truncate text-xs font-bold text-white">
-                              {item.collection_name} · {item.suggested_scene}
+                              {item.suggested_scene &&
+                              item.suggested_scene.toLowerCase() !== item.collection_name.toLowerCase()
+                                ? `${item.collection_name} · ${item.suggested_scene}`
+                                : `${item.collection_name} · ${item.quality_score ?? 80}pt`}
                             </p>
                             <p className="truncate text-[10px] text-slate-400">
                               {item.tags.slice(0, 3).map((t) => `#${t}`).join(" ")}
@@ -2852,10 +2875,10 @@ export function GuestQrClient() {
               whileTap={{ scale: 0.96 }}
               type="button"
               onClick={() => setAssistantOpen((o) => !o)}
-              className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-amber-400 to-indigo-500 px-4 py-2.5 text-xs font-bold text-slate-950 shadow-xl shadow-indigo-500/30"
+              className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-amber-400 to-indigo-500 px-3 py-2 text-[11px] font-bold text-slate-950 shadow-xl shadow-indigo-500/35 ring-1 ring-white/20 sm:gap-2 sm:px-4 sm:py-2.5 sm:text-xs"
             >
-              <MessageSquare className="h-4 w-4" />
-              Ask AI
+              <MessageSquare className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              <span className="sm:inline">Ask AI</span>
             </motion.button>
           </div>,
           document.body

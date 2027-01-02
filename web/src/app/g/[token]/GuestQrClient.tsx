@@ -2104,69 +2104,67 @@ export function GuestQrClient() {
                     className="space-y-6"
                   >
 
-              {/* Feature #16: AI Photo Recommendations Strip */}
+              {/* Feature #16: Clean Curated AI Picks Showcase (no duplicate Collage/Video/Frame buttons) */}
               {recommendedItems.length >= 3 && (
-                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 backdrop-blur-xl sm:p-5">
-                  <div className="mb-3.5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-                    <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] font-bold uppercase tracking-[0.2em] text-amber-300">
-                      <Star className="h-3.5 w-3.5 fill-current" /> AI Picks For You
-                    </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={openCollageMaker}
-                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-white/10 px-3 py-1 text-[10px] font-semibold text-white transition hover:bg-white/20"
-                      >
-                        <LayoutGrid className="h-3 w-3" /> Collage
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setVideoBlobUrl(null);
-                          setVideoSlideIdx(0);
-                          setVideoOpen(true);
-                        }}
-                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-indigo-500/25 px-3 py-1 text-[10px] font-semibold text-indigo-200 ring-1 ring-indigo-400/30 transition hover:bg-indigo-500/40"
-                      >
-                        <Film className="h-3 w-3" /> Memory Video
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openFrameDesigner()}
-                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-400/20 px-3 py-1 text-[10px] font-semibold text-amber-200 ring-1 ring-amber-400/30 transition hover:bg-amber-400/30"
-                      >
-                        <Frame className="h-3 w-3" /> Frame
-                      </button>
+                <SpotlightCard
+                  spotlightColor="rgba(251, 191, 36, 0.14)"
+                  tilt={false}
+                  className="rounded-3xl border border-amber-400/20 bg-gradient-to-br from-white/[0.05] via-white/[0.03] to-indigo-950/20 p-4 shadow-2xl backdrop-blur-xl sm:p-5"
+                >
+                  <div className="mb-4 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-400/20 text-amber-300 ring-1 ring-amber-400/30">
+                        <Star className="h-3.5 w-3.5 fill-current" />
+                      </span>
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-amber-300">
+                          AI Picks For You
+                        </p>
+                        <p className="text-[10px] text-slate-400">
+                          Highest quality &amp; best expression moments
+                        </p>
+                      </div>
                     </div>
+                    <span className="hidden shrink-0 rounded-full border border-white/10 bg-white/[0.06] px-2.5 py-1 text-[10px] font-semibold text-slate-300 sm:inline-flex">
+                      Top {recommendedItems.length} Highlight{recommendedItems.length === 1 ? "" : "s"}
+                    </span>
                   </div>
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    {recommendedItems.map((it) => (
-                      <button
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-3.5">
+                    {recommendedItems.map((it, idx) => (
+                      <motion.button
                         key={`rec-${it.id}`}
                         type="button"
+                        whileHover={{ y: -3, scale: 1.01 }}
+                        transition={{ type: "spring", stiffness: 360, damping: 24 }}
                         onClick={() => openEnhancePreview(it)}
-                        className="group relative aspect-[4/3] overflow-hidden rounded-xl border border-white/10 bg-[#0a0e19] text-left transition hover:border-amber-400/60"
+                        className="group relative aspect-[4/3] overflow-hidden rounded-2xl border border-white/15 bg-[#0a0e19] text-left shadow-lg transition hover:border-amber-400/60 hover:shadow-amber-500/15"
                       >
                         <img
                           src={it.thumbnail_url}
                           alt=""
                           aria-hidden="true"
-                          className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-30 blur-lg"
+                          className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-xl"
                         />
                         <img
                           src={it.thumbnail_url}
                           alt={it.file_name}
                           className="relative h-full w-full object-contain transition duration-500 group-hover:scale-105"
                         />
+                        <span className="absolute left-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[9px] font-bold text-amber-300 ring-1 ring-amber-400/30 backdrop-blur-md">
+                          #{idx + 1}
+                        </span>
+                        <span className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[9px] font-bold text-white backdrop-blur-md">
+                          {it.quality_score ?? 80}pt
+                        </span>
                         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent px-2.5 pb-2 pt-5">
-                          <p className="truncate text-[10px] font-semibold text-white">
-                            {it.collection_name} · {it.quality_score ?? 80}pt
+                          <p className="truncate text-[11px] font-semibold text-white">
+                            {it.collection_name}
                           </p>
                         </div>
-                      </button>
+                      </motion.button>
                     ))}
                   </div>
-                </div>
+                </SpotlightCard>
               )}
 
               {/* Smart Discovery Filter Bar (Clean responsive rows on Desktop, Tablet & Mobile) */}
